@@ -115,6 +115,11 @@ public:
 
     // FW banner: "FW" inside the yellow band, version and build date each on
     // their own line in the blue area.
+    // Boot screens wait after drawing so their text can be read. Those waits can
+    // be pre-empted by the hook (returning true ends the wait early), which lets a
+    // monitor app that connects mid-boot be answered instead of waiting ~10 s.
+    void setBootWaitHook(bool (*hook)());
+
     void printFwBanner(const char *version, const char *date, int durationMs = 2000);
 
     // Boot credits: a title alone in the blue area (band left black), then a

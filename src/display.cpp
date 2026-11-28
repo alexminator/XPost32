@@ -8,6 +8,32 @@
 
 #define DISPLAY_I2C_CLOCK 400000UL
 
+namespace {
+// Optional pre-emption for the waits that keep a boot screen on the panel: when
+// the hook reports that somebody is already talking on the port the wait ends
+// early, so a monitor app does not have to sit through the whole boot.
+bool (*bootWaitHook)() = nullptr;
+
+void waitMs(uint16_t ms) {
+    if (bootWaitHook == nullptr) {
+        delay(ms);
+        return;
+    }
+
+    const uint32_t start = millis();
+    while ((uint32_t)(millis() - start) < ms) {
+        if (bootWaitHook()) {
+            return;
+        }
+        delay(5);
+    }
+}
+} // namespace
+
+void Display::setBootWaitHook(bool (*hook)()) {
+    bootWaitHook = hook;
+}
+
 #if DISPLAY_USES_SW_I2C
 namespace {
 // Minimal bit-banged I2C master, only used to check whether an OLED answers
@@ -287,7 +313,7 @@ void Display::printMessage(const char* header, const char *text, int durationMs)
     push();
 
     if (durationMs > 0) {
-        delay(durationMs);
+        waitMs(durationMs);
         clear();
     }
 
@@ -333,7 +359,7 @@ void Display::printFwBanner(const char *version, const char *date, int durationM
     push();
 
     if (durationMs > 0) {
-        delay(durationMs);
+        waitMs(durationMs);
         clear();
     }
 
@@ -356,7 +382,7 @@ void Display::printBootTitle(const char *title, int durationMs) {
     push();
 
     if (durationMs > 0) {
-        delay(durationMs);
+        waitMs(durationMs);
         clear();
     }
 
@@ -390,16 +416,16 @@ void Display::printBootAuthor(const char *bandText, const char *author, int dura
     // Band label alone first (the name starts just past the right edge), then
     // the name slides in until it is centred.
     drawBootAuthorFrame(bandText, author, width);
-    delay(AUTHOR_LEAD_IN_MS);
+    waitMs(AUTHOR_LEAD_IN_MS);
 
     for (int16_t x = width - AUTHOR_SLIDE_STEP; x > targetX; x -= AUTHOR_SLIDE_STEP) {
         drawBootAuthorFrame(bandText, author, x);
-        delay(AUTHOR_SLIDE_STEP_MS);
+        waitMs(AUTHOR_SLIDE_STEP_MS);
     }
     drawBootAuthorFrame(bandText, author, targetX);
 
     if (durationMs > 0) {
-        delay(durationMs);
+        waitMs(durationMs);
         clear();
     }
 
@@ -427,7 +453,7 @@ void Display::printBootLines(const char *bandText, const char *text, int duratio
     push();
 
     if (durationMs > 0) {
-        delay(durationMs);
+        waitMs(durationMs);
         clear();
     }
 
@@ -464,7 +490,7 @@ void Display::printAppGuide(const char *bandText, const char *line1, const char 
     push();
 
     if (durationMs > 0) {
-        delay(durationMs);
+        waitMs(durationMs);
         clear();
     }
 

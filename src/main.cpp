@@ -113,16 +113,37 @@ void print(const char* header, const char *text, int durationMs = 0) {
     runtimeState.display()->printMessage(header, text, durationMs);
 }
 
+// Serial-only version line: the REPL 'version' command must not touch the panel,
+// because the monitor app asks for it in the middle of its connect sequence and a
+// redraw there would replace the screen it is about to use.
+void printFwVersionSerial() {
+    char dateString[12];
+    snprintf(dateString, sizeof(dateString), "%lu", (unsigned long)BUILD_DATE);
+    Serial.printf("FW: %s %s\r\n", FW_VERSION, dateString);
+}
+
 void printFwVersion(bool startup = false) {
     char dateString[12];
     snprintf(dateString, sizeof(dateString), "%lu", (unsigned long)BUILD_DATE);
 
     // Serial keeps the single-line form it always had; the panel splits it into
     // three lines so the version fits without shrinking the whole banner.
-    Serial.printf("FW: %s %s\r\n", FW_VERSION, dateString);
+    printFwVersionSerial();
     // Only delay the print on startup. "FW" goes inside the yellow band, the
     // version and build date each on a line of the blue area.
     runtimeState.display()->printFwBanner(FW_VERSION, dateString, startup ? 2000 : 0);
+}
+
+// Set when a host started talking while the boot screens were up: the remaining
+// screens are skipped so the REPL can answer it (delays are pre-empted through
+// Display::setBootWaitHook, so this is true as soon as bytes arrive).
+bool bootInterrupted = false;
+
+bool bootWaitInterrupt() {
+    if (Serial.available() > 0) {
+        bootInterrupted = true;
+    }
+    return bootInterrupted;
 }
 
 // Boot credits: the project name alone in the blue area, then "Presented by"
@@ -130,7 +151,13 @@ void printFwVersion(bool startup = false) {
 // takes over as soon as the POST monitor starts waiting for a code.
 void printCredits() {
     runtimeState.display()->printBootTitle("XPost32", CREDITS_TITLE_MS);
+    if (bootInterrupted) {
+        return;
+    }
     runtimeState.display()->printBootAuthor("Presented by", "Alexminator", CREDITS_AUTHORS_MS);
+    if (bootInterrupted) {
+        return;
+    }
     runtimeState.display()->printBootLines("a clone of", "Pico Durango Post", CREDITS_CLONE_MS);
 }
 
@@ -174,8 +201,8 @@ void showAppGuide() {
 // The idle logo alone does not explain why no codes arrive, so once the animation
 // has settled the band starts scrolling the instruction: it enters from the
 // right, leaves on the left, and comes back after a pause until the app shows up.
-constexpr uint32_t IDLE_HINT_DELAY_MS = 10000;
-constexpr uint32_t IDLE_HINT_GAP_MS = 30000;
+constexpr uint32_t IDLE_HINT_DELAY_MS = 5000;
+constexpr uint32_t IDLE_HINT_GAP_MS = 10000;
 constexpr uint16_t MARQUEE_STEP_MS = 40;
 constexpr int16_t MARQUEE_STEP_PX = 2;
 constexpr const char *IDLE_HINT_TEXT = "Elige el modelo de Xbox One y luego presiona conectar";
@@ -212,11 +239,14 @@ void serviceIdleHint() {
 
         case HINT_SCROLLING:
             display->drawBandMarquee(IDLE_HINT_TEXT, marqueeX);
-            marqueeX = (int16_t)(marqueeX - MARQUEE_STEP_PX);
-            if (marqueeX < -marqueeWidth) {
+            // One pixel past the text width: the last glyph is fully off the
+            // panel here, so the band is left clean instead of keeping a sliver
+            // of the final letter for the whole pause.
+            if (marqueeX <= -marqueeWidth - 1) {
                 idleHintPhase = HINT_GAP;
                 idleHintNextMs = now + IDLE_HINT_GAP_MS;
             } else {
+                marqueeX = (int16_t)(marqueeX - MARQUEE_STEP_PX);
                 idleHintNextMs = now + MARQUEE_STEP_MS;
             }
             break;
@@ -411,6 +441,13 @@ void handleRepl() {
 
     char c = Serial.read();
 
+    // The monitor app starts every connect with CTRL+C, so that is where a new
+    // session begins: the previous session's guide no longer applies.
+    if (c == CTRL_C) {
+        appGuideActive = false;
+        return;
+    }
+
     // Swallow the LF half of a CRLF sequence.
     if (c == '\n' && lastReplChar == '\r') {
         lastReplChar = c;
@@ -588,8 +625,18 @@ void setup() {
     // and are printed as soon as the monitor runs.
     platformStartReceiver();
 
+    // A monitor app that connects during the boot screens used to get no answer
+    // for ~10 s (and reported an error); let its bytes cut the sequence short.
+    runtimeState.display()->setBootWaitHook(bootWaitInterrupt);
     printFwVersion(true);
     printCredits();
+    runtimeState.display()->setBootWaitHook(nullptr);
+    if (bootInterrupted) {
+        // Hand the port over now: loop() answers the buffered connect sequence
+        // (CTRL+C, version, config, post) instead of the app timing out.
+        runtimeState.setCurrentState(STATE_REPL);
+        Serial.print(">> ");
+    }
 #if DISPLAY_USES_SW_I2C
     Serial.printf("Display bus ACK failures: %lu\r\n", (unsigned long)displaySwI2cNackCount());
 #endif
@@ -601,10 +648,10 @@ void loop() {
         case STATE_RETURN_TO_REPL:
             postAnimRunning = false;
             postAnimHolding = false;
-            // The guide belongs to the session that asked for the version: a
-            // fresh Ctrl+C (the app's own connect sequence starts with one)
-            // drops it, so a later 'post' from any terminal gets the logo back.
-            appGuideActive = false;
+            // NOTE: appGuideActive is deliberately left alone here. 'version'
+            // sets it and the state machine returns through this case on the way
+            // to 'post', so clearing it here made the guide never appear; it is
+            // dropped on the next CTRL+C instead.
             if (postMonitorRunning) {
                 postMonitorRunning = false;
             }
@@ -708,7 +755,7 @@ void loop() {
             runtimeState.setCurrentState(STATE_RETURN_TO_REPL);
             break;
         case STATE_PRINT_VERSION:
-            printFwVersion();
+            printFwVersionSerial();
             // See appGuideActive: the app only ever asks for the version as part
             // of its connect sequence. The guide is drawn later, when the
             // "post" that follows reaches the monitor: redrawing the panel here
@@ -750,6 +797,8 @@ void loop() {
 
         switch (ch) {
             case CTRL_C:
+                // Same as in the REPL: a new session drops the previous guide.
+                appGuideActive = false;
                 runtimeState.setCurrentState(STATE_RETURN_TO_REPL);
                 break;
             case 'r':

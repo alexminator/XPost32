@@ -124,12 +124,18 @@ resets the timestamp, `l` prints the last codes.
   what the panel shows when the desktop monitor app is attached.
 - App detection: XboxPostcodeMonitor (`SerialService.ConnectAsync`) sends CTRL+C, then
   `version`, `config`, `post` when the user clicks Connect. The `version` handler sets
-  `appGuideActive`, and entering the monitor then shows the guide instead of the animation;
-  the flag clears on the first POST code and on any CTRL+C (the guide belongs to the session
-  that asked for the version), so a later `post` gets the logo back. Do not draw the guide
-  in the `version` handler: the app reads the `config` reply only 100 ms later and a panel
-  redraw there can make it time out. The guides steps start from an open port - the console
-  model is chosen in the app *before* Connect.
+  `appGuideActive` and is serial-only (drawing there delays the `config` reply the app reads
+  100 ms later, and the panel redraw used to flash the FW banner over the screen the guide
+  needs). The flag clears on the first POST code and on any CTRL+C. **Not** on
+  `STATE_RETURN_TO_REPL`: `version` sets it and the state machine passes through that case on
+  the way to `post`, so clearing it there made the guide never appear (the panel flashed the
+  FW banner and then replayed the logo animation instead). Steps start from an open port -
+  the console model is chosen in the app *before* Connect.
+- Boot screens are interruptible: `Display::setBootWaitHook()` pre-empts the waits behind
+  `printFwBanner`/`printBootTitle`/`printBootAuthor`/`printBootLines`, and `setup()` hands the
+  port to the REPL as soon as a byte arrives. Without it a monitor app that connects mid-boot
+  waited the whole ~10 s sequence and reported a connect error (measured: reply to `version`
+  1.06 s into the boot instead).
 - Disconnect is **not** detectable on the ESP32-C3: the USB-Serial-JTAG offers SOF, BUS_RESET
   and DTR/RTS *change* interrupts only (no readable DTR level, and `HWCDC::isConnected()` is
   SOF-based, so it stays true once the host closes the port). A host closing the COM port is
@@ -137,10 +143,12 @@ resets the timestamp, `l` prints the last codes.
   (or an ESP32-S3 build, whose `USBCDC` does expose `dtr()`).
 - While the logo is held and no code arrives, `serviceIdleHint()` scrolls "Elige el modelo
   de Xbox One y luego presiona conectar" through the yellow band (`drawBandMarquee()`):
-  `IDLE_HINT_DELAY_MS` (10 s) after the animation settles, then 2 px every
-  `MARQUEE_STEP_MS` (40 ms) until the text leaves on the left, `IDLE_HINT_GAP_MS` (30 s)
+  `IDLE_HINT_DELAY_MS` (5 s) after the animation settles, then 2 px every
+  `MARQUEE_STEP_MS` (40 ms) until the text leaves on the left, `IDLE_HINT_GAP_MS` (10 s)
   pause, repeat. The band is free because the art inks y 20..56, and each step only pushes
-  the 16 band rows. The burn-in redraw re-draws the marquee at its current offset.
+  the 16 band rows. The last step draws at `-width - 1`, which clears the band (a smaller
+  bound left a pixel of the final "r" on the panel for the whole pause). The burn-in redraw
+  re-draws the marquee at its current offset.
 - Connect/disconnect resets are **not** a firmware bug: the USB-Serial-JTAG decodes DTR/RTS
   like esptool's auto-reset, so a serial app that asserts them reboots the chip into the
   ROM bootloader (`rst:0x15 (USB_UART_CHIP_RESET)`, `boot:0x7 (DOWNLOAD)`, measured). The
