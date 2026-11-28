@@ -2,20 +2,22 @@
 
 #include <Wire.h>
 #include <U8g2lib.h>
+#include <soc/soc_caps.h>
+
+// Targets with a single I2C controller (ESP32-C3) use it for the Xbox bus as a
+// slave, so there is no Wire1 and u8g2's 2ND_HW_I2C HAL can't be used: the OLED
+// is bit-banged instead.
+#if SOC_I2C_NUM >= 2
+#define DISPLAY_USES_SW_I2C 0
+#else
+#define DISPLAY_USES_SW_I2C 1
+#endif
 
 #define CODEBUF_SZ 18
 
 enum DisplayRotation {
     DISPLAY_LANDSCAPE = 0,
     DISPLAY_PORTRAIT = 1,
-};
-
-// Internal enum only used in `getInternalRotation` / `Display::setRotation` !
-enum INTERNAL_DisplayRotation {
-    INTERNAL_DISP_ROTATION_LANDSCAPE = 0,
-    INTERNAL_DISP_ROTATION_PORTRAIT = 1,
-    INTERNAL_DISP_ROTATION_LANDSCAPE_MIRRORED = 2,
-    INTERNAL_DISP_ROTATION_PORTRAIT_MIRRORED = 3,
 };
 
 static inline const u8g2_cb_t *getInternalRotation(DisplayRotation rotation, bool mirrored) {
@@ -30,26 +32,19 @@ static inline const u8g2_cb_t *getInternalRotation(DisplayRotation rotation, boo
 
 class Display {
 public:
-    Display(uint8_t i2cAddress, uint8_t sdaPin, uint8_t sclPin, U8G2 displayInstance)
-    {
-        _sdaPin = sdaPin;
-        _sclPin = sclPin;
-        display = displayInstance;
-        address = i2cAddress;
-        currentRotation = DISPLAY_LANDSCAPE;
-        // Up to 16 hex digits (uint64_t) + newline + NUL
-        codeBuf = (char *) calloc(1, CODEBUF_SZ);
-    }
-    ~Display() {
-        if (codeBuf != NULL) {
-            free(codeBuf);
-        }
-    }
-    bool begin();
+    // The U8G2 instance is owned by the caller and referenced, never copied:
+    // a by-value copy would duplicate the framebuffer and leave u8g2's
+    // internal pointers aimed at the original object.
+    Display(uint8_t i2cAddress, uint8_t sdaPin, uint8_t sclPin, U8G2 &displayInstance)
+        : address(i2cAddress), _sdaPin(sdaPin), _sclPin(sclPin), display(displayInstance)
+    {}
 
-    DisplayRotation getCurrentRotation() {
-        return currentRotation;
-    }
+    // Owns a framebuffer reference and driver state; copying it would share
+    // that state between two independent displays.
+    Display(const Display &) = delete;
+    Display &operator=(const Display &) = delete;
+
+    bool begin();
 
     bool isDisplayLandscape() {
         return (currentRotation == DISPLAY_LANDSCAPE);
@@ -104,10 +99,11 @@ private:
     uint8_t address;
     uint8_t _sdaPin;
     uint8_t _sclPin;
-    DisplayRotation currentRotation;
-    U8G2 display;
+    DisplayRotation currentRotation = DISPLAY_LANDSCAPE;
+    U8G2 &display;
     bool mirrored = false;
     bool initialized = false;
     int16_t cursorY = 0;
-    char *codeBuf = NULL;
+    // Up to 16 hex digits (uint64_t) + NUL
+    char codeBuf[CODEBUF_SZ] = {0};
 };

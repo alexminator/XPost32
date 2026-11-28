@@ -1,7 +1,6 @@
 #include <atomic>
 
 #include "U8g2lib.h"
-#include "clib/u8x8.h"
 #include "common.h"
 #include "colors.h"
 #include "codes.h"
@@ -21,26 +20,80 @@
 #endif
 
 
-#define PRINT_COLOR(c, x) \
-    if (cfg.isSerialPrintColors()) \
-        Serial.print(c); \
-    x; \
-    if (cfg.isSerialPrintColors()) \
-        Serial.print(COLOR_RESET);
+#define PRINT_COLOR(c, x)                       \
+    do {                                        \
+        if (cfg.isSerialPrintColors()) {        \
+            Serial.print(c);                    \
+            x;                                  \
+            Serial.print(COLOR_RESET);          \
+        }                                       \
+    } while (0)
 
 
-// Message from core0->core1
-std::atomic<uint32_t> msg_core0{INVALID};
+namespace {
+
+// Single-producer (loop task) / single-consumer (receiver task) mailbox.
+// A single-slot exchange() drops a message whenever the loop task queues twice
+// before the receiver task polls - e.g. a pending SET_I2C0_PINS being
+// overwritten by RESET_TIMESTAMP when POST monitoring restarts.
+constexpr uint8_t MSG_QUEUE_CAPACITY = 8;
+
+class CoreMailbox {
+public:
+    bool push(uint32_t msg) {
+        const uint8_t head = _head.load(std::memory_order_relaxed);
+        const uint8_t next = (uint8_t)((head + 1) % MSG_QUEUE_CAPACITY);
+        if (next == _tail.load(std::memory_order_acquire)) {
+            return false; // full
+        }
+        _slots[head].store(msg, std::memory_order_relaxed);
+        _head.store(next, std::memory_order_release);
+        return true;
+    }
+
+    bool pop(uint32_t *msg) {
+        const uint8_t tail = _tail.load(std::memory_order_relaxed);
+        if (tail == _head.load(std::memory_order_acquire)) {
+            return false; // empty
+        }
+        *msg = _slots[tail].load(std::memory_order_relaxed);
+        _tail.store((uint8_t)((tail + 1) % MSG_QUEUE_CAPACITY), std::memory_order_release);
+        return true;
+    }
+
+private:
+    std::atomic<uint32_t> _slots[MSG_QUEUE_CAPACITY];
+    std::atomic<uint8_t> _head{0};
+    std::atomic<uint8_t> _tail{0};
+};
+
+} // namespace
+
+// Messages from the loop task to the receiver task
+CoreMailbox msgToReceiver;
 
 SegmentData currentSegData = {0};
 bool postMonitorRunning = false;
 
-String inputBuffer = "";
+// Fixed-size command buffer: no heap churn in a REPL that lives for the whole
+// uptime, and no unbounded growth from a stuck key.
+constexpr uint8_t REPL_BUFFER_SIZE = 32;
+char inputBuffer[REPL_BUFFER_SIZE] = {0};
+uint8_t inputLen = 0;
+// A CRLF terminal sends '\r' followed by '\n'; remembering the last char keeps
+// the second one from being handled as another (empty) line.
+char lastReplChar = 0;
 uint8_t pendingI2C0Sda = 0;
 uint8_t pendingI2C0Scl = 0;
 
 // NOTE: Replace with your specific display if needed
+#if DISPLAY_USES_SW_I2C
+// Only one I2C controller on this target and it is busy with the Xbox slave
+// bus, so the OLED is bit-banged: SW-I2C takes (clock, data) pin order.
+U8G2 displayInstance = U8G2_SSD1306_128X32_UNIVISION_F_SW_I2C(U8G2_R0, PIN_SCL_DISP, PIN_SDA_DISP, U8X8_PIN_NONE);
+#else
 U8G2 displayInstance = U8G2_SSD1306_128X32_UNIVISION_F_2ND_HW_I2C(U8G2_R0, U8X8_PIN_NONE);
+#endif
 Display display(SSD1306_DISP_ADDRESS, PIN_SDA_DISP, PIN_SCL_DISP, displayInstance);
 
 Config cfg;
@@ -52,18 +105,17 @@ void print(const char* header, const char *text, int durationMs = 0) {
 }
 
 void printFwVersion(bool startup = false) {
-    char *fwString = (char *)calloc(1, 255);
-    snprintf(fwString, 255, "%s %lu", FW_VERSION, BUILD_DATE);
+    char fwString[64];
+    snprintf(fwString, sizeof(fwString), "%s %lu", FW_VERSION, (unsigned long)BUILD_DATE);
     // Only delay the print on startup
     print("FW", fwString, startup ? 2000 : 0);
-    free(fwString);
     if (startup) {
         runtimeState.display()->printMessage("Presented by", "xboxresearch.com");
     }
 }
 
 void printHelp() {
-    Serial.println("PicoDurangoPOST - by XboxOneResearch\r\n");
+    Serial.println("DurangoPOST (ESP32) - by XboxOneResearch\r\n");
     Serial.println("Website: https://xboxresearch.com");
     Serial.println("Errorcode DB: https://errors.xboxresearch.com");
     Serial.println("Source: https://github.com/XboxOneResearch/PicoDurangoPOST");
@@ -83,102 +135,131 @@ void printHelp() {
     Serial.println("  i2c0 <sda> <scl> - Change I2C0 (Xbox bus) pins (use 'save' to persist)");
     Serial.println("\r\nGeneral:");
     Serial.println("  version - Show firmware version");
-#if defined(ARDUINO_ARCH_RP2040)
-    Serial.println("  bootsel - Reboot into USB bootloader mode (for flashing UF2)");
-#elif defined(ARDUINO_ARCH_ESP32)
     Serial.println("  bootsel - Restart (use esptool/DTR-RTS auto-reset to flash)");
-#elif defined(TEENSYDUINO)
-    Serial.println("  bootsel - Reboot into HalfKay bootloader (for Teensy Loader)");
-#endif
     Serial.println("  help    - Show this help message");
     Serial.println("  CTRL+C  - Exit current mode and return to REPL");
 }
 
-void handleRepl() {
-    if (Serial.available()) {
-        char c = Serial.read();
-        // Letters for command names, digits + space for "i2c0 <sda> <scl>"-style args
-        bool isBufferable = isalnum(c) || c == ' ';
-
-        // Echo character in REPL mode
-        if (runtimeState.getCurrentState() == STATE_REPL && isBufferable) {
-            Serial.write(c);
-        }
-
-        // Handle newline
-        if (c == '\n' || c == '\r') {
-            Serial.println("");
-            if (inputBuffer.length() > 0) {
-                inputBuffer.trim();
-                if (inputBuffer == "post") {
-                    runtimeState.setCurrentState(STATE_POST_MONITOR);
-                } else if (inputBuffer == "rotate") {
-                    runtimeState.setCurrentState(STATE_DISPLAY_ROTATE);
-                } else if (inputBuffer == "mirror") {
-                    runtimeState.setCurrentState(STATE_DISPLAY_MIRROR);
-                } else if (inputBuffer == "colors") {
-                    runtimeState.setCurrentState(STATE_TOGGLE_COLORS);
-                } else if (inputBuffer == "ts") {
-                    runtimeState.setCurrentState(STATE_TOGGLE_TIMESTAMP);
-                } else if (inputBuffer == "config") {
-                    runtimeState.setCurrentState(STATE_CONFIG_SHOW);
-                } else if (inputBuffer == "save") {
-                    runtimeState.setCurrentState(STATE_CONFIG_SAVE);
-                } else if (inputBuffer == "version" ) {
-                    runtimeState.setCurrentState(STATE_PRINT_VERSION);
-                } else if (inputBuffer == "help") {
-                    runtimeState.setCurrentState(STATE_PRINT_HELP);
-                } else if (inputBuffer == "bootsel") {
-                    runtimeState.setCurrentState(STATE_BOOTSEL);
-                } else if (inputBuffer.startsWith("i2c0")) {
-                    String args = inputBuffer.substring(4);
-                    args.trim();
-                    int spaceIdx = args.indexOf(' ');
-                    String sdaStr = spaceIdx > 0 ? args.substring(0, spaceIdx) : "";
-                    String sclStr = spaceIdx > 0 ? args.substring(spaceIdx + 1) : "";
-                    sclStr.trim();
-                    if (sdaStr.length() > 0 && sclStr.length() > 0) {
-                        pendingI2C0Sda = (uint8_t)sdaStr.toInt();
-                        pendingI2C0Scl = (uint8_t)sclStr.toInt();
-                        runtimeState.setCurrentState(STATE_SET_I2C0_PINS);
-                    } else {
-                        Serial.println("Usage: i2c0 <sda_pin> <scl_pin>");
-                    }
-                } else {
-                    Serial.println("Unknown command. Type 'help' for available commands.");
-                }
-                inputBuffer = "";
-            }
-            if (runtimeState.getCurrentState() == STATE_REPL) {
-                Serial.print(">> ");  // REPL prompt after command
-            }
-        } else if (isBufferable) {
-            inputBuffer += c;
-        }
+void trimReplBuffer() {
+    char *start = inputBuffer;
+    while (*start == ' ') {
+        start++;
     }
+
+    size_t len = strlen(start);
+    while (len > 0 && start[len - 1] == ' ') {
+        start[--len] = '\0';
+    }
+
+    if (start != inputBuffer) {
+        memmove(inputBuffer, start, len + 1);
+    }
+    inputLen = (uint8_t)len;
 }
 
-void printRegisters() {
-    Serial.println(">> REGISTERS");
-    for (int i = 0; i < MAX6958_REGISTER_SIZE; i++) {
-        int val = runtimeState.getRegister(i);
-        Serial.printf("REG 0x%02X : 0x%02X\r\n", i, val);
+void executeReplCommand() {
+    trimReplBuffer();
+    if (inputBuffer[0] == '\0') {
+        return;
+    }
+
+    if (strcmp(inputBuffer, "post") == 0) {
+        runtimeState.setCurrentState(STATE_POST_MONITOR);
+    } else if (strcmp(inputBuffer, "rotate") == 0) {
+        runtimeState.setCurrentState(STATE_DISPLAY_ROTATE);
+    } else if (strcmp(inputBuffer, "mirror") == 0) {
+        runtimeState.setCurrentState(STATE_DISPLAY_MIRROR);
+    } else if (strcmp(inputBuffer, "colors") == 0) {
+        runtimeState.setCurrentState(STATE_TOGGLE_COLORS);
+    } else if (strcmp(inputBuffer, "ts") == 0) {
+        runtimeState.setCurrentState(STATE_TOGGLE_TIMESTAMP);
+    } else if (strcmp(inputBuffer, "config") == 0) {
+        runtimeState.setCurrentState(STATE_CONFIG_SHOW);
+    } else if (strcmp(inputBuffer, "save") == 0) {
+        runtimeState.setCurrentState(STATE_CONFIG_SAVE);
+    } else if (strcmp(inputBuffer, "version") == 0) {
+        runtimeState.setCurrentState(STATE_PRINT_VERSION);
+    } else if (strcmp(inputBuffer, "help") == 0) {
+        runtimeState.setCurrentState(STATE_PRINT_HELP);
+    } else if (strcmp(inputBuffer, "bootsel") == 0) {
+        runtimeState.setCurrentState(STATE_BOOTSEL);
+    } else if (strncmp(inputBuffer, "i2c0", 4) == 0) {
+        // Parse as int first: toInt() on "300" wraps to 44 via uint8_t and
+        // would silently configure an unrelated pin.
+        int sdaPin = -1;
+        int sclPin = -1;
+        if (sscanf(inputBuffer + 4, "%d %d", &sdaPin, &sclPin) != 2
+            || sdaPin < 0 || sdaPin > 255 || sclPin < 0 || sclPin > 255) {
+            Serial.println("Usage: i2c0 <sda_pin> <scl_pin>  (pins 0-255)");
+        } else {
+            pendingI2C0Sda = (uint8_t)sdaPin;
+            pendingI2C0Scl = (uint8_t)sclPin;
+            runtimeState.setCurrentState(STATE_SET_I2C0_PINS);
+        }
+    } else {
+        Serial.println("Unknown command. Type 'help' for available commands.");
+    }
+
+    inputLen = 0;
+    inputBuffer[0] = '\0';
+}
+
+void handleRepl() {
+    if (!Serial.available()) {
+        return;
+    }
+
+    char c = Serial.read();
+
+    // Swallow the LF half of a CRLF sequence.
+    if (c == '\n' && lastReplChar == '\r') {
+        lastReplChar = c;
+        return;
+    }
+    lastReplChar = c;
+
+    if (c == '\b' || c == 0x7F) {
+        if (inputLen > 0) {
+            inputBuffer[--inputLen] = '\0';
+            Serial.print("\b \b");
+        }
+        return;
+    }
+
+    // Letters for command names, digits + space for "i2c0 <sda> <scl>"-style args
+    if (isalnum((unsigned char)c) || c == ' ') {
+        if (inputLen < REPL_BUFFER_SIZE - 1) {
+            inputBuffer[inputLen++] = c;
+            inputBuffer[inputLen] = '\0';
+            Serial.write(c); // echo
+        }
+        return;
+    }
+
+    if (c == '\n' || c == '\r') {
+        Serial.println("");
+        executeReplCommand();
+        // Commands that change state print the prompt themselves once the new
+        // state returns to the REPL; printing here too would duplicate it.
+        if (runtimeState.getCurrentState() == STATE_REPL) {
+            Serial.print(">> ");
+        }
     }
 }
 
 void printCode(uint64_t code, CodeFlavor flavor, uint64_t timestamp) {
     const char *flavor_str = getStringForCodeFlavor(flavor);
     runtimeState.display()->printCode(code, flavor_str);
-    
+
     // Color is only printed if `printColors` is set
-    PRINT_COLOR(COLOR_FLAVOR, Serial.print(flavor_str))
-    PRINT_COLOR(COLOR_CODE, Serial.printf(": 0x%llx", (unsigned long long)code))
+    PRINT_COLOR(COLOR_FLAVOR, Serial.print(flavor_str));
+    PRINT_COLOR(COLOR_CODE, Serial.printf(": 0x%llx", (unsigned long long)code));
 
     uint64_t delta = runtimeState.nextPrintedTimestampDelta(timestamp);
 
     if (cfg.isPostPrintTimestamps()) {
         Serial.print(" (");
-        PRINT_COLOR(COLOR_TIMESTAMP, Serial.printf("+%.3f", (double)delta / 1000.0))
+        PRINT_COLOR(COLOR_TIMESTAMP, Serial.printf("+%.3f", (double)delta / 1000.0));
         Serial.print(" mS");
         Serial.print(")");
     }
@@ -186,30 +267,26 @@ void printCode(uint64_t code, CodeFlavor flavor, uint64_t timestamp) {
     Serial.println();
 }
 
-/* CORE 1 START */
+/* RECEIVER TASK START (core 0) */
 
-void core1_receiveI2cData(int howMany) {
+void receiveI2cData(int howMany) {
     uint8_t recvd_byte = 0;
     int reg = -1;
 
-    uint16_t codeWord = 0;
     while (Wire.available()) {
         recvd_byte = Wire.read();
-        if (reg == -1 || reg == FactoryReserved || reg == MAX6958_REGISTER_SIZE) {
+        if (reg == -1 || reg == FactoryReserved || reg >= MAX6958_REGISTER_SIZE) {
             // First byte of a packet is the CMD / target register address
             // NOTE: Register Configuration (0x04) is always sent alone
             // If we are at Register FactoryReserved (0x05), we read the register/command again, as it will be the start of a new packet
-            // If Register is > MAX6958_REGISTER_SIZE, also expect a new packet following
+            // Anything outside the MAX6958 register map also starts a new packet
             reg = recvd_byte;
         } else {
             runtimeState.setRegister(reg, recvd_byte);
-            // Serial.printf("Register %s (0x%02x): 0x%02x (ts: %llu)\r\n", getNameForMAX6958Register(reg), reg, recvd_byte, now_us64());
             if (reg >= Digit0 && reg <= Digit3) {
-                // Shift lower nibble (4 bits) of digit to position in u16 value
-                codeWord |= (uint16_t)(recvd_byte & 0x0F) << (4 * (reg - Digit0));
+                runtimeState.addDigitCode(reg - Digit0, recvd_byte);
             } else if (reg == Segments) {
-                runtimeState.setSegmentCode(recvd_byte, codeWord);
-                codeWord = 0;
+                runtimeState.commitSegmentCode(recvd_byte);
             }
             // After each byte the target register address is automatically incremented
             // This allow communication to be more dense
@@ -220,52 +297,49 @@ void core1_receiveI2cData(int howMany) {
 }
 
 void initXboxWire(uint8_t sdaPin, uint8_t sclPin) {
-#if defined(ARDUINO_ARCH_RP2040)
-    Wire.setSDA(sdaPin);
-    Wire.setSCL(sclPin);
-    Wire.begin(MAX6958_ADDRESS);
-#elif defined(ARDUINO_ARCH_ESP32)
+    // Slave mode: the console drives the clock, the baud rate arg only applies
+    // to master transfers.
     Wire.begin(MAX6958_ADDRESS, sdaPin, sclPin, 400000);
-#elif defined(TEENSYDUINO)
-    Wire.begin(MAX6958_ADDRESS); // pins fixed in hardware, not configurable
-#endif
-    Wire.onReceive(core1_receiveI2cData);
+    Wire.onReceive(receiveI2cData);
 }
 
-void setup1() {
+void setupReceiver() {
     initXboxWire(runtimeState.getXboxSdaPin(), runtimeState.getXboxSclPin());
 }
 
-void loop1() {
-    // React to message from core0, if any (INVALID = nothing pending)
-    uint32_t msg = msg_core0.exchange(INVALID, std::memory_order_relaxed);
-    uint8_t msgType = msg & 0xFF;
-    switch (msgType) {
-        case RESET_TIMESTAMP:
-            runtimeState.resetTimestamp();
-            runtimeState.clearPostCodeQueue();
-            break;
-        case SET_I2C0_PINS: {
-            // Decode packed pins from message value
-            uint8_t sda = (msg >> 8) & 0xFF;
-            uint8_t scl = (msg >> 16) & 0xFF;
-            // Stop I2C slave handler
-            Wire.end();
-            // Set new pin mapping
-            initXboxWire(sda, scl);
-            // Restart I2C slave handler
-            runtimeState.setXboxI2CPins(sda, scl);
-            break;
+void loopReceiver() {
+    // Handle everything the loop task queued while we were busy
+    uint32_t msg = 0;
+    while (msgToReceiver.pop(&msg)) {
+        uint8_t msgType = msg & 0xFF;
+        switch (msgType) {
+            case RESET_TIMESTAMP:
+                // Only touch state this task owns; the queue and the printed
+                // timestamp delta belong to the loop task.
+                runtimeState.resetCodeAccumulator();
+                break;
+            case SET_I2C0_PINS: {
+                // Decode packed pins from message value
+                uint8_t sda = (msg >> 8) & 0xFF;
+                uint8_t scl = (msg >> 16) & 0xFF;
+                // Stop I2C slave handler
+                Wire.end();
+                // Set new pin mapping
+                initXboxWire(sda, scl);
+                // Restart I2C slave handler
+                runtimeState.setXboxI2CPins(sda, scl);
+                break;
+            }
         }
     }
 }
 
-/* CORE 1 END */
+/* RECEIVER TASK END */
 
-/* CORE 0 START */
+/* LOOP TASK START (core 1 when the target has one) */
 
-inline void sendMessageToCore1(uint32_t msg) {
-    msg_core0.store(msg, std::memory_order_relaxed);
+inline bool sendToReceiver(uint32_t msg) {
+    return msgToReceiver.push(msg);
 }
 
 void setup() {
@@ -278,15 +352,20 @@ void setup() {
 #endif
     Serial.begin(SERIAL_BAUD);
     if (!cfg.begin()) {
-        Serial.println("Failed to load config");
+        Serial.println("Failed to load config, using defaults");
     }
 
     // Restore persisted I2C0 (Xbox bus) pins, if they differ from the
-    // compile-time defaults setup1() starts with. Going through the same
-    // cross-thread message the REPL "i2c0" command uses means this works
-    // regardless of whether core1 has started running setup1() yet - the
-    // message just waits in the mailbox until loop1() picks it up.
-    sendMessageToCore1(packSetI2C0PinsMsg(cfg.getXboxSdaPin(), cfg.getXboxSclPin()));
+    // compile-time defaults setupReceiver() starts with. Going through the same
+    // cross-task message the REPL "i2c0" command uses means this works
+    // regardless of whether the receiver task has started yet - the message
+    // just waits in the mailbox until loopReceiver() picks it up. Skipping
+    // the no-op case avoids tearing down the freshly started slave (and the
+    // first POST codes that may already be arriving on it).
+    if (cfg.getXboxSdaPin() != runtimeState.getXboxSdaPin()
+        || cfg.getXboxSclPin() != runtimeState.getXboxSclPin()) {
+        sendToReceiver(packSetI2C0PinsMsg(cfg.getXboxSdaPin(), cfg.getXboxSclPin()));
+    }
 
     if (runtimeState.begin()) {
         Serial.println("SSD1306 Display detected :)");
@@ -304,12 +383,10 @@ void setup() {
     printFwVersion(true);
     Serial.println("POST Reader I2C");
 
-    platformStartCore1();
+    platformStartReceiver();
 }
 
 void loop() {
-    platformPumpCore1();
-
     switch (runtimeState.getCurrentState()) {
         case STATE_RETURN_TO_REPL:
             if (postMonitorRunning) {
@@ -323,11 +400,13 @@ void loop() {
         case STATE_REPL:
             handleRepl();
             break;
-        
-        case STATE_POST_MONITOR:
+
+        case STATE_POST_MONITOR: {
             if (!postMonitorRunning) {
                 postMonitorRunning = true;
-                sendMessageToCore1(RESET_TIMESTAMP);
+                sendToReceiver(RESET_TIMESTAMP);
+                runtimeState.clearPostCodeQueue();
+                runtimeState.resetTimestamp();
                 runtimeState.display()->clear();
                 Serial.println("Entering POST monitoring mode. Press CTRL+C to exit.");
             }
@@ -338,13 +417,20 @@ void loop() {
                     printCode(currentSegData.code, currentSegData.flavor, currentSegData.timestamp);
                 }
             }
+
+            // Losing codes silently makes a diagnostic tool lie, so surface it.
+            uint16_t dropped = runtimeState.takeDroppedCodeCount();
+            if (dropped > 0) {
+                Serial.printf("! %u POST code(s) dropped (buffer full)\r\n", dropped);
+            }
             break;
+        }
         case STATE_LAST_CODES:
             Serial.println("--- Last codes ---");
-            Serial.printf("CPU: 0x%llx\r\n", runtimeState.getCachedCode(CODE_IDX_CPU));
-            Serial.printf("SP : 0x%llx\r\n", runtimeState.getCachedCode(CODE_IDX_SP));
-            Serial.printf("SMC: 0x%llx\r\n", runtimeState.getCachedCode(CODE_IDX_SMC));
-            Serial.printf("OS : 0x%llx\r\n", runtimeState.getCachedCode(CODE_IDX_OS));
+            Serial.printf("CPU: 0x%llx\r\n", (unsigned long long)runtimeState.getCachedCode(CODE_IDX_CPU));
+            Serial.printf("SP : 0x%llx\r\n", (unsigned long long)runtimeState.getCachedCode(CODE_IDX_SP));
+            Serial.printf("SMC: 0x%llx\r\n", (unsigned long long)runtimeState.getCachedCode(CODE_IDX_SMC));
+            Serial.printf("OS : 0x%llx\r\n", (unsigned long long)runtimeState.getCachedCode(CODE_IDX_OS));
             Serial.println("------------------");
             runtimeState.setCurrentState(STATE_POST_MONITOR);
             break;
@@ -380,8 +466,11 @@ void loop() {
             runtimeState.setCurrentState(STATE_RETURN_TO_REPL);
             break;
         case STATE_CONFIG_SAVE:
-            cfg.save();
-            print("Notice", "Saved config");
+            if (cfg.save()) {
+                print("Notice", "Saved config");
+            } else {
+                print("Error", "Failed to save config");
+            }
             runtimeState.setCurrentState(STATE_RETURN_TO_REPL);
             break;
         case STATE_PRINT_VERSION:
@@ -399,13 +488,11 @@ void loop() {
             break;
         case STATE_SET_I2C0_PINS: {
             char msg[64];
-            if (!platformSupportsI2C0PinChange()) {
-                print("Error", "I2C0 pins are fixed in hardware on this platform");
-            } else if (!isValidI2C0Pins(pendingI2C0Sda, pendingI2C0Scl)) {
+            if (!isValidI2C0Pins(pendingI2C0Sda, pendingI2C0Scl)) {
                 snprintf(msg, sizeof(msg), "SDA=%u SCL=%u is not a valid I2C0 pin pair", pendingI2C0Sda, pendingI2C0Scl);
                 print("Error", msg);
             } else {
-                sendMessageToCore1(packSetI2C0PinsMsg(pendingI2C0Sda, pendingI2C0Scl));
+                sendToReceiver(packSetI2C0PinsMsg(pendingI2C0Sda, pendingI2C0Scl));
                 cfg.setXboxI2CPins(pendingI2C0Sda, pendingI2C0Scl);
                 snprintf(msg, sizeof(msg), "I2C0 pins set to SDA=%u SCL=%u (type 'save' to persist)", pendingI2C0Sda, pendingI2C0Scl);
                 print("Notice", msg);
@@ -427,7 +514,7 @@ void loop() {
                 runtimeState.setCurrentState(STATE_RETURN_TO_REPL);
                 break;
             case 'r':
-                sendMessageToCore1(RESET_TIMESTAMP);
+                sendToReceiver(RESET_TIMESTAMP);
                 Serial.println("Resetting timestamp");
                 break;
             case 'l':
@@ -437,4 +524,4 @@ void loop() {
     }
 }
 
-/* CORE 0 END */
+/* LOOP TASK END */

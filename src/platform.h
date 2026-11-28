@@ -1,113 +1,77 @@
 #pragma once
 
-// Platform differences are isolated here:
+// ESP32 platform glue:
 // - 64-bit microsecond clock
-// - reboot into flashing mode
-// - core1: arduino-pico calls setup1()/loop1() natively. Platforms without a
-//   second physical core (or without one exposed the same way) instead run
-//   loop1() from platformPumpCore1(), called once per core0 loop() iteration.
+// - reboot (no UF2/BOOTSEL flow: flashing goes through esptool's DTR/RTS reset)
+// - task layout, independent of the number of cores: setupReceiver()/
+//   loopReceiver() run in their own FreeRTOS task on core 0, while the Arduino
+//   loop task runs on core 1 wherever it exists. The I2C slave reception itself
+//   stays interrupt/queue driven by the Wire driver on both layouts.
+// - validation of user-supplied I2C pin pairs, so bad input is rejected before
+//   Wire.begin() is called with it.
 
 #include <Arduino.h>
 
-#if defined(ARDUINO_ARCH_RP2040)
-
-static inline uint64_t now_us64() { return time_us_64(); }
-static inline void rebootToBootloader() { rp2040.rebootToBootloader(); }
-static inline void platformStartCore1() {} // arduino-pico already runs setup1()/loop1()
-static inline void platformPumpCore1() {}
-
-static inline bool platformSupportsI2C0PinChange() { return true; }
-
-// RP2040/RP2350 GPIO function-select: I2C SDA/SCL alternate with GPIO parity,
-// and I2C0 vs I2C1 alternates every other pair ((gpio/2) % 2). Getting this
-// wrong doesn't fail gracefully - Wire.setSDA()/setSCL() panic-reboot the
-// board on an unsupported pin, so bad input must be rejected before that.
-// GPIO0/1 (this board's own default Xbox-bus pins) are valid I2C0 SDA/SCL.
-static inline constexpr bool isValidI2C0Pins(uint8_t sda, uint8_t scl) {
-    return sda <= 28 && scl <= 28 && (sda % 4) == 0 && (scl % 4) == 1 && scl - sda == 1;
-}
-static_assert(isValidI2C0Pins(0, 1), "GPIO0/1 must be valid I2C0 pins on RP2040");
-static_assert(isValidI2C0Pins(4, 5), "GPIO4/5 must be valid I2C0 pins on RP2040");
-static_assert(!isValidI2C0Pins(2, 3), "GPIO2/3 belong to I2C1, not I2C0");
-static_assert(!isValidI2C0Pins(1, 0), "SDA/SCL roles are fixed per pin, can't be swapped");
-
-#elif defined(ARDUINO_ARCH_ESP32)
+#if !defined(ARDUINO_ARCH_ESP32)
+#error "Unsupported platform - only ESP32-family targets are supported (ESP32, ESP32-S2, ESP32-S3, ESP32-C3, ESP32-C6, ...)"
+#endif
 
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <soc/soc_caps.h>
 
 static inline uint64_t now_us64() { return (uint64_t)esp_timer_get_time(); }
 
-// ponytail: classic ESP32 has no UF2/BOOTSEL flow reachable from firmware,
-// flashing goes through esptool's DTR/RTS auto-reset instead. Plain restart
-// is the closest equivalent.
+// Classic ESP32 has no UF2/BOOTSEL flow reachable from firmware, flashing goes
+// through esptool's DTR/RTS auto-reset instead. Plain restart is the closest
+// equivalent.
 static inline void rebootToBootloader() { ESP.restart(); }
 
-void setup1();
-void loop1();
+void setupReceiver();
+void loopReceiver();
 
-static void core1_task(void *) {
-    setup1();
+static void receiver_task(void *) {
+    setupReceiver();
     for (;;) {
-        loop1();
-        vTaskDelay(1); // yield so the core1 idle task can feed the watchdog
+        loopReceiver();
+        // Yields one tick so lower-priority tasks (IDLE, which feeds the task
+        // watchdog) get the CPU on single-core parts, where this task shares
+        // core 0 with the Arduino loop task.
+        vTaskDelay(1);
     }
 }
 
-static inline void platformStartCore1() {
-    xTaskCreatePinnedToCore(core1_task, "core1", 4096, NULL, 1, NULL, 1);
+// Core 0 on every target:
+// - Dual-core (ESP32, ESP32-S3): the Arduino loop task is pinned to core 1 by
+//   the core itself (CONFIG_ARDUINO_RUNNING_CORE), so this task gets core 0 to
+//   itself and reception + serial logging run truly in parallel.
+// - Single-core (ESP32-S2, ESP32-C3, ESP32-C6, ESP32-H2): there is no core 1 and
+//   pinning to it would assert, so both tasks live on core 0 and FreeRTOS
+//   time-slices them every tick.
+static inline void platformStartReceiver() {
+    xTaskCreatePinnedToCore(receiver_task, "post_rx", 4096, NULL, 1, NULL, 0);
 }
-static inline void platformPumpCore1() {}
 
-static inline bool platformSupportsI2C0PinChange() { return true; }
-
-// ESP32's I2C is routed through the GPIO matrix, so almost any GPIO works
-// for either role - the one hard rule is SDA and SCL can't be the same pin.
-#if defined(CONFIG_IDF_TARGET_ESP32S3)
-static inline constexpr bool isValidI2C0Pin(uint8_t pin) { return pin <= 48; }
+// ESP32's I2C is routed through the GPIO matrix, so almost any GPIO works for
+// either role - the hard rules are: the pin has to exist, it has to be able to
+// drive an open-drain line, and it must not be one the board itself needs.
+// SOC_GPIO_VALID_OUTPUT_GPIO_MASK covers the first two for every ESP32 variant
+// (classic ESP32's input-only GPIO34-39, the pins that don't exist on the S3,
+// ...), so no per-chip table is needed for those.
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+// GPIO11 is VDD_SPI (flash power), GPIO12-17 are the SPI flash lines and
+// GPIO18/19 carry the native USB this build uses for Serial.
+static constexpr uint64_t I2C0_RESERVED_PINS = 0x1FFULL << 11;
 #else
-// GPIO34-39 are input-only on classic ESP32 and can't drive an open-drain I2C line.
-static inline constexpr bool isValidI2C0Pin(uint8_t pin) { return pin <= 39 && !(pin >= 34 && pin <= 39); }
+static constexpr uint64_t I2C0_RESERVED_PINS = 0;
 #endif
+
+static inline constexpr bool isValidI2C0Pin(uint8_t pin) {
+    return pin < SOC_GPIO_PIN_COUNT
+        && ((SOC_GPIO_VALID_OUTPUT_GPIO_MASK >> pin) & 0x01ULL) != 0
+        && ((I2C0_RESERVED_PINS >> pin) & 0x01ULL) == 0;
+}
 static inline constexpr bool isValidI2C0Pins(uint8_t sda, uint8_t scl) {
     return sda != scl && isValidI2C0Pin(sda) && isValidI2C0Pin(scl);
 }
-
-#elif defined(TEENSYDUINO)
-
-// Teensy 4.x (imxrt1062) is single-core with no bundled RTOS: there's no
-// second execution context to run setup1()/loop1() on. The I2C slave
-// reception itself (core1_receiveI2cData) is still interrupt-driven and
-// runs regardless, so loop1() - which only checks for a cross-thread
-// message - is safe to just call inline from core0's loop().
-static inline uint64_t now_us64() {
-    // micros() is 32-bit and wraps after ~71 minutes; stretch it to 64 bits
-    // by tracking wraparounds. Relies on now_us64() being called more often
-    // than that, which the main loop() easily does.
-    static uint32_t high = 0;
-    static uint32_t lastLow = 0;
-    uint32_t low = micros();
-    if (low < lastLow) high++;
-    lastLow = low;
-    return ((uint64_t)high << 32) | low;
-}
-
-// Jumps to the HalfKay bootloader (same mechanism the Teensy Loader uses).
-extern "C" void _reboot_Teensyduino_(void);
-static inline void rebootToBootloader() { _reboot_Teensyduino_(); }
-
-void setup1();
-void loop1();
-
-static inline void platformStartCore1() { setup1(); }
-static inline void platformPumpCore1() { loop1(); }
-
-// Wire/Wire1/Wire2 pins are wired to fixed silicon pads on Teensy 4.x, not
-// software-remappable, so there's nothing to validate or change.
-static inline bool platformSupportsI2C0PinChange() { return false; }
-static inline constexpr bool isValidI2C0Pins(uint8_t, uint8_t) { return false; }
-
-#else
-#error "Unsupported platform - only RP2040, ESP32 and Teensy 4.x are supported"
-#endif

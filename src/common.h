@@ -1,8 +1,9 @@
 #pragma once
 
+#include <atomic>
+
 #include <Arduino.h>
 #include <Wire.h>
-#include <cppQueue.h>
 #include "codes.h"
 #include "display.h"
 #include "platform.h"
@@ -18,12 +19,6 @@
 #define POST_MAX_QUEUE_SIZE 30
 
 #define CTRL_C 3
-
-#if DEBUG
-#define DBG(format, ...) Serial.printf("[DBG] "#format"\r\n", ##__VA_ARGS__)
-#else
-#define DBG(x, ...)
-#endif
 
 // State machine states
 enum State {
@@ -43,7 +38,7 @@ enum State {
     STATE_SET_I2C0_PINS,
 };
 
-// For communication between core0/1
+// For communication from the Arduino loop task to the receiver task
 enum CrossThreadMsg: uint32_t {
     INVALID = 0,
     RESET_TIMESTAMP = 1,
@@ -72,54 +67,25 @@ enum MAX6958Registers {
     Segments = 0x24,
 };
 
-static const char *getNameForMAX6958Register(uint8_t reg) {
-    switch(reg) {
-        case NoOp:
-            return "NoOp";
-        case DecodeMode:
-            return "DecodeMode";
-        case Intensity:
-            return "Intensity";
-        case ScanLimit:
-            return "ScanLimit";
-        case Configuration:
-            return "Configuration";
-        case FactoryReserved:
-            return "FactoryReserved";
-        case GpIo:
-            return "GpIo";
-        case DisplayTest:
-            return "DisplayTest";
-        case ReadKeyDebounced:
-            return "ReadKeyDebounced";
-        case ReadKeyPressed:
-            return "ReadKeyPressed";
-        case Digit0:
-            return "Digit0";
-        case Digit1:
-            return "Digit1";
-        case Digit2:
-            return "Digit2";
-        case Digit3:
-            return "Digit3";
-        case Segments:
-            return "Segments";
-        default:
-            return "<UNKNOWN>";
-    }
-}
-
 class RuntimeState {
 public:
-    RuntimeState(Display display);
+    RuntimeState(Display &display);
 
     bool begin();
 
     inline void setCurrentState(State state) { currentState = state; }
     inline State getCurrentState() { return currentState; }
 
-    inline void setRegister(uint8_t reg, uint8_t value) { registers[reg] = value; }
-    inline uint8_t getRegister(uint8_t reg) { return registers[reg]; }
+    // The bus is shared with whatever drives the MAX6958 emulation, so a
+    // register index outside the datasheet map must never reach the array.
+    inline void setRegister(uint8_t reg, uint8_t value) {
+        if (reg < MAX6958_REGISTER_SIZE) {
+            registers[reg] = value;
+        }
+    }
+    inline uint8_t getRegister(uint8_t reg) {
+        return reg < MAX6958_REGISTER_SIZE ? registers[reg] : 0;
+    }
 
     inline void resetTimestamp() { prevPrintedTimestamp = 0; }
     inline uint64_t nextPrintedTimestampDelta(uint64_t ts) {
@@ -137,13 +103,32 @@ public:
     inline bool isPostCodeQueueFull() { return _postCodeQueue.isFull(); }
     inline bool isPostCodeQueueEmpty() { return _postCodeQueue.isEmpty(); }
 
-    inline bool popPostCode(SegmentData *segDataOut) {
-        if (_postCodeQueue.getCount() > 0) {
-            return _postCodeQueue.pop((SegmentData*)segDataOut);
+    inline bool popPostCode(SegmentData *segDataOut) { return _postCodeQueue.pop(segDataOut); }
+    // Consumer side only: _tail is owned by the loop task.
+    inline void clearPostCodeQueue() { _postCodeQueue.clear(); }
+
+    // Codes dropped because the consumer (serial log + display) fell behind.
+    inline uint16_t takeDroppedCodeCount() { return _postCodeQueue.takeDroppedCount(); }
+
+    // Digits can arrive in their own I2C transactions, so the partially
+    // assembled code word has to outlive a single onReceive callback.
+    inline void addDigitCode(uint8_t digitIndex, uint8_t value) {
+        if (digitIndex < POST_CODE_WORD_COUNT) {
+            pendingCodeWord |= (uint16_t)(value & 0x0F) << (4 * digitIndex);
         }
-        return false;
     }
-    inline void clearPostCodeQueue() { _postCodeQueue.clean(); }
+
+    inline void commitSegmentCode(uint8_t segmentByte) {
+        setSegmentCode(segmentByte, pendingCodeWord);
+        pendingCodeWord = 0;
+    }
+
+    // Producer-side reset, used when monitoring restarts so a half-assembled
+    // code from the previous session can't bleed into the first new one.
+    inline void resetCodeAccumulator() {
+        resetCodeWords();
+        currSegment = SegmentByte(0);
+    }
 
     inline void setSegmentCode(uint8_t segmentByte, uint16_t codeWord) {
         SegmentByte seg(segmentByte);
@@ -202,7 +187,7 @@ public:
             .flavor = currSegment.flavor(),
             .timestamp = now_us64(),
         };
-        pushPostCode(&segData);
+        _postCodeQueue.push(segData);
         putCodeCache(segData.flavor, segData.code);
         resetCodeWords();
         currSegment = SegmentByte(0);
@@ -213,42 +198,86 @@ public:
             return 0;
         }
 
-        return codeCache[index];
+        return codeCache[index].load(std::memory_order_acquire);
     }
 private:
+    // Single-producer (Wire receive callback) / single-consumer (loop) ring
+    // buffer. The producer runs in the I2C driver task and the consumer in the
+    // Arduino loop task, so the counters have to be atomic; a generic queue
+    // class with plain in/out indices can lose an entry when both sides race.
+    class PostCodeQueue {
+    public:
+        bool push(const SegmentData &item) {
+            const uint16_t head = _head.load(std::memory_order_relaxed);
+            const uint16_t next = (uint16_t)((head + 1) % CAPACITY);
+            if (next == _tail.load(std::memory_order_acquire)) {
+                _dropped.fetch_add(1, std::memory_order_relaxed);
+                return false;
+            }
+            _items[head] = item;
+            _head.store(next, std::memory_order_release);
+            return true;
+        }
+
+        bool pop(SegmentData *out) {
+            const uint16_t tail = _tail.load(std::memory_order_relaxed);
+            if (tail == _head.load(std::memory_order_acquire)) {
+                return false;
+            }
+            *out = _items[tail];
+            _tail.store((uint16_t)((tail + 1) % CAPACITY), std::memory_order_release);
+            return true;
+        }
+
+        bool isEmpty() const { return _head.load(std::memory_order_acquire) == _tail.load(std::memory_order_acquire); }
+        bool isFull() const {
+            const uint16_t next = (uint16_t)((_head.load(std::memory_order_acquire) + 1) % CAPACITY);
+            return next == _tail.load(std::memory_order_acquire);
+        }
+
+        // Consumer-side reset: drop whatever is still queued.
+        void clear() { _tail.store(_head.load(std::memory_order_acquire), std::memory_order_release); }
+
+        uint16_t takeDroppedCount() {
+            return _dropped.exchange(0, std::memory_order_relaxed);
+        }
+
+    private:
+        // One slot stays empty so full and empty are distinguishable.
+        static constexpr uint16_t CAPACITY = POST_MAX_QUEUE_SIZE + 1;
+        SegmentData _items[CAPACITY] = {};
+        std::atomic<uint16_t> _head{0};
+        std::atomic<uint16_t> _tail{0};
+        std::atomic<uint16_t> _dropped{0};
+    };
+
     uint64_t prevPrintedTimestamp = 0;
 
     SegmentByte currSegment = SegmentByte(0);
 
+    uint16_t pendingCodeWord = 0;
     uint16_t codeWords[POST_CODE_WORD_COUNT] = {0};
     // Set when an index-0 (blank) Segments write of the same flavor as
     // currSegment is observed; consumed by the next real segment to prove
     // it's a genuine continuation rather than an unrelated/abandoned one.
     bool sawContinuationMarker = false;
-    uint64_t codeCache[CODE_IDX_MAX] = {0};
+    // Written by the receive callback, read by the REPL's "last codes".
+    std::atomic<uint64_t> codeCache[CODE_IDX_MAX] = {};
 
     State currentState = STATE_POST_MONITOR;
-    uint8_t registers[MAX6958_REGISTER_SIZE];
-    bool initialized = false;
+    uint8_t registers[MAX6958_REGISTER_SIZE] = {0};
     uint8_t xboxSdaPin = PIN_SDA_XBOX;
     uint8_t xboxSclPin = PIN_SCL_XBOX;
 
-    Display  _display;
-    // Create a queue for POST codes
-    cppQueue _postCodeQueue;
+        Display  &_display;
+    PostCodeQueue _postCodeQueue;
 
-    inline void pushPostCode(SegmentData* segData) {
-        if (!isPostCodeQueueFull()) {
-            _postCodeQueue.push(segData);
-        }
-    }
-    
     inline bool putCodeCache(CodeFlavor flavor, uint64_t code) {
         uint8_t index = getCodeIndexForFlavor(flavor);
         if (index == CODE_IDX_INVALID) {
             return false;
         }
-        codeCache[index] = code;
+        codeCache[index].store(code, std::memory_order_release);
         return true;
     }
 
@@ -257,6 +286,7 @@ private:
         codeWords[1] = 0;
         codeWords[2] = 0;
         codeWords[3] = 0;
+        pendingCodeWord = 0;
         sawContinuationMarker = false;
     }
 };
