@@ -135,11 +135,16 @@ resets the timestamp, `l` prints the last codes.
   and **share one bitmap** (the final logo + caption), and `servicePostAnim()` skips the
   redraw when the bitmap did not change.
 - The animation plays **once** and holds the last frame (logo with the caption centred at
-  x=63.5) until the first POST code arrives. A static panel burns in, so once the hold
-  starts `serviceBurnInShift()` redraws it through four 2 px offsets (`BURN_IN_OFFSETS`,
-  first after `ANTI_BURN_IN_DELAY_MS` = 2 min, then every `ANTI_BURN_IN_STEP_MS` = 1 min)
-  and stops as soon as a code arrives or the user leaves the monitor. The offsets keep the
-  whole image on-panel (logo ink spans x 47..80, y 14..50).
+  x=63.5) until the first POST code arrives.
+- Everything is drawn `POST_ANIM_Y_OFFSET` (6) rows lower than the exported frames: the
+  topmost ink of any frame is canvas row 10 and the panel's first 16 rows are the yellow
+  band, so without the offset the sprite starts inside the band. With it the art inks
+  y 16..56 and x 45..82, entirely in the blue area.
+- A static panel burns in, so once the hold starts `serviceBurnInShift()` redraws the frame
+  through four offsets (`BURN_IN_OFFSETS`, first after `ANTI_BURN_IN_DELAY_MS` = 2 min,
+  then every `ANTI_BURN_IN_STEP_MS` = 1 min) and stops as soon as a code arrives or the
+  user leaves the monitor. The offsets only move **down and sideways** - the art already
+  touches the band seam, so any upward step would put it back in the yellow.
 - Bit order gotcha: image2cpp exports **MSB-first** (Adafruit GFX), `drawXbm`/u8g2 XBM is
   **LSB-first**, and getting it wrong renders every frame as vertical stripes. Bit-reverse
   the bytes when pasting a new export.

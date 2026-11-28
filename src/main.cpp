@@ -146,10 +146,13 @@ uint32_t postAnimNextMs = 0;
 
 // A logo left in the same place for hours leaves a ghost on the panel, so once
 // the animation has settled it is moved a couple of pixels every minute. The
-// offsets keep the whole image on-panel (the logo inks x 47..80, y 14..50).
+// offsets only go down and to the sides: the art already sits at the top of the
+// blue area, so moving it up would push it back into the yellow band. With
+// POST_ANIM_Y_OFFSET the image inks y 16..56 and x 45..82, so +4 rows and +-2
+// columns still fit the 128x64 panel.
 constexpr uint16_t ANTI_BURN_IN_DELAY_MS = 120000;
 constexpr uint16_t ANTI_BURN_IN_STEP_MS = 60000;
-constexpr int8_t BURN_IN_OFFSETS[4][2] = {{0, 0}, {2, 0}, {0, 2}, {2, 2}};
+constexpr int8_t BURN_IN_OFFSETS[4][2] = {{0, 0}, {2, 2}, {0, 4}, {-2, 2}};
 uint8_t burnInPhase = 0;
 // Bitmap currently on the panel (nullptr = blank), so frames that share an
 // image cost no refresh at all.
@@ -183,7 +186,7 @@ void serviceBurnInShift() {
     display->clear();
     if (frame.rows > 0) {
         display->drawXbm(BURN_IN_OFFSETS[burnInPhase][0],
-                         (int16_t)frame.y + BURN_IN_OFFSETS[burnInPhase][1],
+                         (int16_t)frame.y + POST_ANIM_Y_OFFSET + BURN_IN_OFFSETS[burnInPhase][1],
                          POST_ANIM_WIDTH, frame.rows, frame.data);
     }
     display->flush();
@@ -213,7 +216,8 @@ void servicePostAnim() {
         // assuming the new frame paints over everything the previous one did.
         display->clear();
         if (frame.rows > 0) {
-            display->drawXbm(0, frame.y, POST_ANIM_WIDTH, frame.rows, frame.data);
+            display->drawXbm(0, (int16_t)frame.y + POST_ANIM_Y_OFFSET,
+                             POST_ANIM_WIDTH, frame.rows, frame.data);
         }
         display->flush();
         postAnimShown = frame.data;

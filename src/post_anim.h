@@ -16,6 +16,12 @@ struct PostAnimFrame {
     const uint8_t *data;  // rows * POST_ANIM_WIDTH_BYTES, XBM packed
 };
 
+// The artwork is stored as exported, but the panel's top 16 rows are the yellow
+// band: the topmost ink of any frame is canvas row 10 (the sprite in frame 5),
+// so everything is drawn 6 rows lower and the whole animation and its caption
+// stay in the blue area.
+constexpr int16_t POST_ANIM_Y_OFFSET = 6;
+
 constexpr uint8_t POST_ANIM_WIDTH = 128;
 constexpr uint8_t POST_ANIM_WIDTH_BYTES = POST_ANIM_WIDTH / 8;
 constexpr uint8_t POST_ANIM_FRAME_COUNT = 16;
