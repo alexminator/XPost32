@@ -108,13 +108,23 @@ resets the timestamp, `l` prints the last codes.
   ~470 ms at 10 us, ~218 ms at 5 us, ~165 ms at 3 us, ~113 ms (~9 fps) at 1 us, all with
   zero NACKs. Do not go below: the loop overhead alone sets the clock and the bus leaves
   the SSD1306's 100 kHz spec.
+- Every screen ends with `Display::push()` (never `display->sendBuffer()`): it diffs the
+  framebuffer against a shadow copy of what the panel holds and sends only the changed
+  column run of each dirty page, through `u8g2_UpdateDisplayArea()` (tile granularity,
+  which is why the dirty range is widened to whole 8-px tiles). Only the first push after
+  `begin()` - and the fallback when u8g2 is not in full-buffer mode - sends all 1 kB.
+- u8g2's full framebuffer here is **page-major**: `page = row/8`, 128 bytes per page (one
+  byte per column, bit 0 = top row of the page). Slicing it any other way silently
+  updates nothing, so `pageBytes` is the panel width, not `width/8`.
 - `drawXbm()` + `flush()` split compositing from transmission so an animation frame is
-  one refresh, not two. `printBoot*` and `printCode` use `clear()` + `sendBuffer()`.
+  one refresh, not two; they only need to draw, `push()` figures out what to send.
+- Measured per-frame transfer on the C3 with partial updates: 38 / 19 / 13 / 20 ms for
+  the four logo frames instead of ~113 ms each, and boot dropped from 13.4 s to 12.0 s.
 - Boot sequence (`printFwVersion` + `printCredits` in `main.cpp`): FW banner → "XPost32"
   alone in blue → "Presented by" in the band with "Alexminator" sliding in from the right
   → "a clone of" / "Pico Durango Post" → idle logo animation. Dwell times are
   `CREDITS_*_MS`; the whole thing costs several refreshes, so it dominates boot time on
-  the C3 (~13 s with the 1 us bus).
+  the C3 (~12 s with the 1 us bus and partial updates).
 
 ### Idle animation (`src/post_anim.cpp`)
 

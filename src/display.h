@@ -129,6 +129,12 @@ public:
     // the split every animation frame would cost two full panel refreshes.
     void drawXbm(int16_t x, int16_t y, uint8_t width, uint8_t height, const uint8_t *bitmap);
     void flush();
+    // Pushes the framebuffer to the panel, transferring only the pages and
+    // columns that changed since the last push (diffed against a shadow copy).
+    // A full 128x64 transfer costs ~110 ms on the bit-banged C3 bus and most
+    // frames repaint large areas identically, so this is what keeps the panel
+    // responsive. Use it instead of u8g2's sendBuffer() everywhere.
+    void push();
     void printCenteredH(const char *text, int16_t y);
     void printCode(uint64_t code, const char *flavor);
 private:
@@ -143,6 +149,11 @@ private:
     bool mirrored = false;
     bool initialized = false;
     int16_t cursorY = 0;
+    // What the panel is currently showing, for the dirty-region diff in push().
+    // Invalid until the first push, which then sends everything.
+    static constexpr uint16_t PANEL_SHADOW_BYTES = 128 * 64 / 8;
+    uint8_t panelShadow[PANEL_SHADOW_BYTES] = {0};
+    bool panelShadowValid = false;
     // Up to 16 hex digits (uint64_t) + NUL
     char codeBuf[CODEBUF_SZ] = {0};
 };

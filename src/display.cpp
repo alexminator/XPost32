@@ -284,7 +284,7 @@ void Display::printMessage(const char* header, const char *text, int durationMs)
     // 6x10 layout used, a 4 px one would leave a hole in the middle.
     printCenteredH(header, tiny ? mid - 2 : mid - 4);
     printCenteredH(text, tiny ? mid + 10 : mid + 12);
-    display->sendBuffer();
+    push();
 
     if (durationMs > 0) {
         delay(durationMs);
@@ -327,7 +327,7 @@ void Display::printFwBanner(const char *version, const char *date, int durationM
     printCenteredH(version, YELLOW_BAND_ROWS + 18);
     display->setFont(FONT_SMALL);
     printCenteredH(date, YELLOW_BAND_ROWS + 34);
-    display->sendBuffer();
+    push();
 
     if (durationMs > 0) {
         delay(durationMs);
@@ -350,7 +350,7 @@ void Display::printBootTitle(const char *title, int durationMs) {
     // Blue area only: the band is left black on purpose.
     display->setFont(FONT_LARGE);
     printCenteredH(title, BOOT_TITLE_BASELINE);
-    display->sendBuffer();
+    push();
 
     if (durationMs > 0) {
         delay(durationMs);
@@ -367,7 +367,7 @@ void Display::drawBootAuthorFrame(const char *bandText, const char *author, int1
     printCenteredH(bandText, BAND_BASELINE);
     display->setFont(FONT_LARGE);
     display->drawStr(authorX, BOOT_TITLE_BASELINE, author);
-    display->sendBuffer();
+    push();
 }
 
 void Display::printBootAuthor(const char *bandText, const char *author, int durationMs) {
@@ -421,7 +421,7 @@ void Display::printBootLines(const char *bandText, const char *text, int duratio
         display->setFont(FONT_TINY);
     }
     printCenteredH(text, (YELLOW_BAND_ROWS + display->getDisplayHeight()) / 2 + 4);
-    display->sendBuffer();
+    push();
 
     if (durationMs > 0) {
         delay(durationMs);
@@ -440,11 +440,67 @@ void Display::drawXbm(int16_t x, int16_t y, uint8_t width, uint8_t height, const
 }
 
 void Display::flush() {
+    push();
+}
+
+void Display::push() {
     if (!initialized) {
         return;
     }
 
-    display->sendBuffer();
+    u8g2_t *u8g2Ptr = display->getU8g2();
+    // u8g2's full framebuffer is page-major: one byte per column, one page per
+    // 8 pixel rows (byte bit 0 = top row of the page), 128 bytes per page here.
+    const uint8_t pageBytes = display->getDisplayWidth();
+    const uint8_t pages = (uint8_t)(display->getDisplayHeight() / 8);
+    const uint16_t bufferBytes = (uint16_t)pageBytes * pages;
+    uint8_t *buffer = display->getBufferPtr();
+
+    // Partial updates rely on the full framebuffer mode; in the tile modes
+    // u8g2_UpdateDisplayArea() does nothing at all, so fall back to a full
+    // transfer rather than silently freezing the panel.
+    if (u8g2Ptr->tile_buf_height != u8g2_GetU8x8(u8g2Ptr)->display_info->tile_height
+        || bufferBytes > PANEL_SHADOW_BYTES) {
+        display->sendBuffer();
+        panelShadowValid = false;
+        return;
+    }
+
+    if (!panelShadowValid) {
+        display->sendBuffer();
+        memcpy(panelShadow, buffer, bufferBytes);
+        panelShadowValid = true;
+        return;
+    }
+
+    for (uint8_t page = 0; page < pages; page++) {
+        const uint8_t *newPage = buffer + page * pageBytes;
+        const uint8_t *oldPage = panelShadow + page * pageBytes;
+        uint8_t first = 0;
+        uint8_t last = 0;
+        bool dirty = false;
+
+        for (uint8_t i = 0; i < pageBytes; i++) {
+            if (newPage[i] != oldPage[i]) {
+                if (!dirty) {
+                    first = i;
+                    dirty = true;
+                }
+                last = i;
+            }
+        }
+        if (!dirty) {
+            continue;
+        }
+
+        // u8g2 addresses this panel in 8x8 tiles, so the dirty byte range is
+        // widened to whole tiles and only that window of the page is sent.
+        const uint8_t tx = (uint8_t)(first / 8);
+        const uint8_t tw = (uint8_t)((last / 8) - tx + 1);
+        u8g2_UpdateDisplayArea(u8g2Ptr, tx, page, tw, 1);
+    }
+
+    memcpy(panelShadow, buffer, bufferBytes);
 }
 
 void Display::printCenteredH(const char *text, int16_t y) {
@@ -491,5 +547,5 @@ void Display::printCode(uint64_t code, const char *flavor) {
         display->drawStr(0, cursorY, codeBuf);
     }
 
-    display->sendBuffer();
+    push();
 }
