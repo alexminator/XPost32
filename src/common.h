@@ -71,6 +71,7 @@ class RuntimeState {
 public:
     RuntimeState(Display &display);
 
+    // Probes the bus and initialises the display.
     bool begin();
 
     inline void setCurrentState(State state) { currentState = state; }

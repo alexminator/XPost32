@@ -13,6 +13,12 @@
 #define DISPLAY_USES_SW_I2C 1
 #endif
 
+// NACKs seen on the bit-banged display bus. Lets the boot log tell a missing
+// panel apart from one that answers the probe but rejects the frames.
+#if DISPLAY_USES_SW_I2C
+uint32_t displaySwI2cNackCount();
+#endif
+
 #define CODEBUF_SZ 18
 
 enum DisplayRotation {
@@ -36,7 +42,7 @@ public:
     // a by-value copy would duplicate the framebuffer and leave u8g2's
     // internal pointers aimed at the original object.
     Display(uint8_t i2cAddress, uint8_t sdaPin, uint8_t sclPin, U8G2 &displayInstance)
-        : address(i2cAddress), _sdaPin(sdaPin), _sclPin(sclPin), display(displayInstance)
+        : address(i2cAddress), _sdaPin(sdaPin), _sclPin(sclPin), display(&displayInstance)
     {}
 
     // Owns a framebuffer reference and driver state; copying it would share
@@ -44,7 +50,16 @@ public:
     Display(const Display &) = delete;
     Display &operator=(const Display &) = delete;
 
+    // Initialises the u8g2 setup the caller constructed it with (128x64 SSD1306).
     bool begin();
+
+    // Address that actually answered the probe. SSD1306 modules ship with the
+    // SA0 strap in either position, so this can differ from the address the
+    // Display was constructed with.
+    uint8_t getAddress() const { return address; }
+
+    uint8_t getDisplayWidth() const { return display->getDisplayWidth(); }
+    uint8_t getDisplayHeight() const { return display->getDisplayHeight(); }
 
     bool isDisplayLandscape() {
         return (currentRotation == DISPLAY_LANDSCAPE);
@@ -59,8 +74,8 @@ public:
             return;
         }
 
-        display.setDisplayRotation(getInternalRotation(rotation, mirrored));
-        display.clearBuffer();
+        display->setDisplayRotation(getInternalRotation(rotation, mirrored));
+        display->clearBuffer();
         cursorY = 0;
 
         currentRotation = rotation;
@@ -88,19 +103,43 @@ public:
             return;
         }
 
-        display.clearBuffer();
+        display->clearBuffer();
         cursorY = 0;
     }
 
     void printMessage(const char *header, const char *text, int durationMs = 1000);
+    // Two-colour 0.96" panels light their top rows yellow and the rest blue.
+    // The boot layout uses that split: labels go in the band, the large text
+    // stays in the blue area below it.
+    static constexpr uint8_t YELLOW_BAND_ROWS = 16;
+
+    // FW banner: "FW" inside the yellow band, version and build date each on
+    // their own line in the blue area.
+    void printFwBanner(const char *version, const char *date, int durationMs = 2000);
+
+    // Boot credits: a title alone in the blue area (band left black), then a
+    // band label followed by the author sliding in from the right.
+    void printBootTitle(const char *title, int durationMs = 2500);
+    void printBootAuthor(const char *bandText, const char *author, int durationMs = 3000);
+    // Band label plus one line centred in the blue area, used for the clone
+    // notice. The line drops to the narrow font when it would not fit.
+    void printBootLines(const char *bandText, const char *text, int durationMs = 2500);
+    // Compositing for the idle animation: drawXbm() places one XBM bitmap
+    // (1 = pixel on) without sending it, flush() pushes the frame out. Without
+    // the split every animation frame would cost two full panel refreshes.
+    void drawXbm(int16_t x, int16_t y, uint8_t width, uint8_t height, const uint8_t *bitmap);
+    void flush();
     void printCenteredH(const char *text, int16_t y);
     void printCode(uint64_t code, const char *flavor);
 private:
+    // One frame of the author slide: band label plus the title at authorX.
+    void drawBootAuthorFrame(const char *bandText, const char *author, int16_t authorX);
+
     uint8_t address;
     uint8_t _sdaPin;
     uint8_t _sclPin;
     DisplayRotation currentRotation = DISPLAY_LANDSCAPE;
-    U8G2 &display;
+    U8G2 *display;
     bool mirrored = false;
     bool initialized = false;
     int16_t cursorY = 0;

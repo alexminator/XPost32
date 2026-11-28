@@ -3,3 +3,5 @@
 .zed
 .cache
 compile_commands.json
+# Notas de trabajo locales (planes, tareas futuras, borradores)
+docs/

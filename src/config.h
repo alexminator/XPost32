@@ -4,7 +4,7 @@
 #include <EEPROM.h>
 #include <CRC.h>
 
-#define CFG_VERSION  2
+#define CFG_VERSION  4
 #define CONFIG_ADDR  0x0
 #define EEPROM_SIZE  256
 #define CONFIG_MAGIC 0x30474643 // CFG0
@@ -162,6 +162,49 @@ class Config {
                     data.post_print_timestamps = oldData.post_print_timestamps;
                     data.xbox_sda_pin = DEFAULT_CONFIG.xbox_sda_pin;
                     data.xbox_scl_pin = DEFAULT_CONFIG.xbox_scl_pin;
+                    break;
+                }
+
+                case 2: {
+                    // v2 added the Xbox pin pair.
+                    struct {
+                        uint8_t disp_mirrored;
+                        uint8_t disp_rotation_portrait;
+                        uint8_t serial_print_colors;
+                        uint8_t post_print_timestamps;
+                        uint8_t xbox_sda_pin;
+                        uint8_t xbox_scl_pin;
+                    } oldData = {0};
+                    EEPROM.get(CONFIG_ADDR + CFG_HEADER_SIZE, oldData);
+                    data.disp_mirrored = oldData.disp_mirrored;
+                    data.disp_rotation_portrait = oldData.disp_rotation_portrait;
+                    data.serial_print_colors = oldData.serial_print_colors;
+                    data.post_print_timestamps = oldData.post_print_timestamps;
+                    data.xbox_sda_pin = oldData.xbox_sda_pin;
+                    data.xbox_scl_pin = oldData.xbox_scl_pin;
+                    break;
+                }
+
+                case 3: {
+                    // v3 carried a flag selecting the panel geometry. Only one
+                    // panel size is supported now, so the flag is dropped and
+                    // the rest of the settings are kept.
+                    struct {
+                        uint8_t disp_mirrored;
+                        uint8_t disp_rotation_portrait;
+                        uint8_t serial_print_colors;
+                        uint8_t post_print_timestamps;
+                        uint8_t xbox_sda_pin;
+                        uint8_t xbox_scl_pin;
+                        uint8_t disp_64_rows;  // read and ignored
+                    } oldData = {0};
+                    EEPROM.get(CONFIG_ADDR + CFG_HEADER_SIZE, oldData);
+                    data.disp_mirrored = oldData.disp_mirrored;
+                    data.disp_rotation_portrait = oldData.disp_rotation_portrait;
+                    data.serial_print_colors = oldData.serial_print_colors;
+                    data.post_print_timestamps = oldData.post_print_timestamps;
+                    data.xbox_sda_pin = oldData.xbox_sda_pin;
+                    data.xbox_scl_pin = oldData.xbox_scl_pin;
                     break;
                 }
 

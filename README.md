@@ -13,7 +13,7 @@ This software flashed to an ESP32 / ESP32-S3 / ESP32-C3 board allows for monitor
     - [How to interact ?](#how-to-interact-)
   - [Videos / Tutorials](#videos--tutorials)
   - [Connection diagram](#connection-diagram)
-    - [Optional: 0.91" OLED Display (SSD1306)](#optional-091-oled-display-ssd1306)
+    - [Optional: OLED Display (SSD1306)](#optional-oled-display-ssd1306)
   - [Screenshots](#screenshots)
   - [Develop](#develop)
     - [VS Code](#vs-code)
@@ -147,11 +147,9 @@ ESP32-C3 SuperMini (env `esp32c3_supermini`) -> FACET / AARDVARK
 
 Thx to [@ACE-AU](https://github.com/ACE-AU) for the diagram
 
-### Optional: 0.91" OLED Display (SSD1306)
+### Optional: OLED Display (SSD1306)
 
-Model: SSD1306 0.91" 128x32 pixels, monochrome
-
-[SSD 1306 module photo](./assets/ssd1306_module.jpg)
+Model: SSD1306, monochrome, **0.96" 128x64** (the I2C modules with four pins: VCC, GND, SDA, SCL).
 
 ESP32:
 
@@ -170,9 +168,14 @@ ESP32-S3:
 ESP32-C3 SuperMini:
 
 - ESP32-C3 3V3 -> Display VCC
-- SDA: ESP32-C3 **GPIO6** -> Display **Pin SDA**
-- SCL: ESP32-C3 **GPIO7** -> Display **Pin SCL**
+- SDA: ESP32-C3 **GPIO5** -> Display **Pin SDA**
+- SCL: ESP32-C3 **GPIO6** -> Display **Pin SCL**
 - GND -> GND
+
+> [!NOTE]
+> SDA/SCL on the module are not always labelled in the same order, and a swapped pair is the
+> classic "answered at 0x3C but stayed dark" failure: the address probe still ACKs while every
+> frame is lost. Check the module's own labels before trusting the pin order.
 
 ![OLED Display with POST code](./assets/display.jpg)
 

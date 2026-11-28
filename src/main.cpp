@@ -6,6 +6,7 @@
 #include "codes.h"
 #include "config.h"
 #include "platform.h"
+#include "post_anim.h"
 
 #ifndef __FW_VERSION__
 #define FW_VERSION "unknown version"
@@ -75,6 +76,12 @@ CoreMailbox msgToReceiver;
 SegmentData currentSegData = {0};
 bool postMonitorRunning = false;
 
+// Boot credits dwell times: the title alone, the author screen, then the clone
+// notice.
+constexpr uint16_t CREDITS_TITLE_MS = 2500;
+constexpr uint16_t CREDITS_AUTHORS_MS = 3000;
+constexpr uint16_t CREDITS_CLONE_MS = 2500;
+
 // Fixed-size command buffer: no heap churn in a REPL that lives for the whole
 // uptime, and no unbounded growth from a stuck key.
 constexpr uint8_t REPL_BUFFER_SIZE = 32;
@@ -87,13 +94,15 @@ uint8_t pendingI2C0Sda = 0;
 uint8_t pendingI2C0Scl = 0;
 
 // NOTE: Replace with your specific display if needed
+// One setup only: the 0.96" module, an SSD1306 with 128x64 pixels.
 #if DISPLAY_USES_SW_I2C
 // Only one I2C controller on this target and it is busy with the Xbox slave
 // bus, so the OLED is bit-banged: SW-I2C takes (clock, data) pin order.
-U8G2 displayInstance = U8G2_SSD1306_128X32_UNIVISION_F_SW_I2C(U8G2_R0, PIN_SCL_DISP, PIN_SDA_DISP, U8X8_PIN_NONE);
+U8G2 displayInstance = U8G2_SSD1306_128X64_NONAME_F_SW_I2C(U8G2_R0, PIN_SCL_DISP, PIN_SDA_DISP, U8X8_PIN_NONE);
 #else
-U8G2 displayInstance = U8G2_SSD1306_128X32_UNIVISION_F_2ND_HW_I2C(U8G2_R0, U8X8_PIN_NONE);
+U8G2 displayInstance = U8G2_SSD1306_128X64_NONAME_F_2ND_HW_I2C(U8G2_R0, U8X8_PIN_NONE);
 #endif
+
 Display display(SSD1306_DISP_ADDRESS, PIN_SDA_DISP, PIN_SCL_DISP, displayInstance);
 
 Config cfg;
@@ -105,13 +114,78 @@ void print(const char* header, const char *text, int durationMs = 0) {
 }
 
 void printFwVersion(bool startup = false) {
-    char fwString[64];
-    snprintf(fwString, sizeof(fwString), "%s %lu", FW_VERSION, (unsigned long)BUILD_DATE);
-    // Only delay the print on startup
-    print("FW", fwString, startup ? 2000 : 0);
-    if (startup) {
-        runtimeState.display()->printMessage("Presented by", "xboxresearch.com");
+    char dateString[12];
+    snprintf(dateString, sizeof(dateString), "%lu", (unsigned long)BUILD_DATE);
+
+    // Serial keeps the single-line form it always had; the panel splits it into
+    // three lines so the version fits without shrinking the whole banner.
+    Serial.printf("FW: %s %s\r\n", FW_VERSION, dateString);
+    // Only delay the print on startup. "FW" goes inside the yellow band, the
+    // version and build date each on a line of the blue area.
+    runtimeState.display()->printFwBanner(FW_VERSION, dateString, startup ? 2000 : 0);
+}
+
+// Boot credits: the project name alone in the blue area, then "Presented by"
+// in the yellow band with the author sliding in underneath. The idle animation
+// takes over as soon as the POST monitor starts waiting for a code.
+void printCredits() {
+    runtimeState.display()->printBootTitle("XPost32", CREDITS_TITLE_MS);
+    runtimeState.display()->printBootAuthor("Presented by", "Alexminator", CREDITS_AUTHORS_MS);
+    runtimeState.display()->printBootLines("a clone of", "Pico Durango Post", CREDITS_CLONE_MS);
+}
+
+// Idle animation shown on the panel while the first POST code of a session is
+// awaited. It runs once and then holds its last frame (logo plus caption) until
+// the console sends data, so the wait does not look like a dead display.
+bool postAnimRunning = false;
+uint8_t postAnimFrame = 0;
+uint32_t postAnimNextMs = 0;
+// Bitmap currently on the panel (nullptr = blank), so frames that share an
+// image cost no refresh at all.
+const uint8_t *postAnimShown = nullptr;
+
+void startPostAnim() {
+    postAnimRunning = true;
+    postAnimFrame = 0;
+    postAnimNextMs = millis();
+    postAnimShown = nullptr; // the caller just cleared the panel
+}
+
+void servicePostAnim() {
+    if (!postAnimRunning) {
+        return;
     }
+
+    const uint32_t now = millis();
+    // Millis wraps after ~49 days; the signed difference keeps the timing
+    // correct across the wrap.
+    if ((int32_t)(now - postAnimNextMs) < 0) {
+        return;
+    }
+
+    const PostAnimFrame &frame = postAnimFrames[postAnimFrame];
+    // Several source frames reuse one bitmap: redrawing an identical image is
+    // pure I2C traffic (a full refresh is slow on the bit-banged builds).
+    if (frame.data != postAnimShown) {
+        Display *display = runtimeState.display();
+        // Each frame is a whole-canvas composition (the sprite moves and the
+        // text appears/disappears), so the buffer is cleared instead of
+        // assuming the new frame paints over everything the previous one did.
+        display->clear();
+        if (frame.rows > 0) {
+            display->drawXbm(0, frame.y, POST_ANIM_WIDTH, frame.rows, frame.data);
+        }
+        display->flush();
+        postAnimShown = frame.data;
+    }
+
+    postAnimFrame = (uint8_t)(postAnimFrame + 1);
+    if (postAnimFrame >= POST_ANIM_FRAME_COUNT) {
+        // One pass only: the last frame stays on the panel until the first POST
+        // code clears it.
+        postAnimRunning = false;
+    }
+    postAnimNextMs = now + POST_ANIM_FRAME_MS;
 }
 
 void printHelp() {
@@ -368,7 +442,10 @@ void setup() {
     }
 
     if (runtimeState.begin()) {
-        Serial.println("SSD1306 Display detected :)");
+        Serial.printf("SSD1306 Display detected :) (I2C address 0x%02X, %ux%u)\r\n",
+                      runtimeState.display()->getAddress(),
+                      runtimeState.display()->getDisplayWidth(),
+                      runtimeState.display()->getDisplayHeight());
         // Set display rotation
         runtimeState.display()->setRotation(
             cfg.isRotationPortrait()
@@ -380,15 +457,23 @@ void setup() {
         Serial.println("No display detected :(");
     }
 
-    printFwVersion(true);
-    Serial.println("POST Reader I2C");
-
+    // Start listening before the boot screens: they hold the panel for several
+    // seconds, and codes that arrive during them used to be lost. They queue up
+    // and are printed as soon as the monitor runs.
     platformStartReceiver();
+
+    printFwVersion(true);
+    printCredits();
+#if DISPLAY_USES_SW_I2C
+    Serial.printf("Display bus ACK failures: %lu\r\n", (unsigned long)displaySwI2cNackCount());
+#endif
+    Serial.println("POST Reader I2C");
 }
 
 void loop() {
     switch (runtimeState.getCurrentState()) {
         case STATE_RETURN_TO_REPL:
+            postAnimRunning = false;
             if (postMonitorRunning) {
                 postMonitorRunning = false;
             }
@@ -408,15 +493,21 @@ void loop() {
                 runtimeState.clearPostCodeQueue();
                 runtimeState.resetTimestamp();
                 runtimeState.display()->clear();
+                startPostAnim();
                 Serial.println("Entering POST monitoring mode. Press CTRL+C to exit.");
             }
 
             // Process all codes in the queue
             while (!runtimeState.isPostCodeQueueEmpty()) {
                 if(runtimeState.popPostCode(&currentSegData)) {
+                    // The console is alive: the wait is over, so the idle
+                    // animation gives the panel back to the codes.
+                    postAnimRunning = false;
                     printCode(currentSegData.code, currentSegData.flavor, currentSegData.timestamp);
                 }
             }
+
+            servicePostAnim();
 
             // Losing codes silently makes a diagnostic tool lie, so surface it.
             uint16_t dropped = runtimeState.takeDroppedCodeCount();

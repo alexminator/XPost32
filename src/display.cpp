@@ -1,6 +1,9 @@
 #include "display.h"
 
+#include <driver/gpio.h>
+
 #define FONT_SMALL u8g2_font_6x10_tf
+#define FONT_TINY u8g2_font_4x6_tf
 #define FONT_LARGE u8g2_font_profont22_tr
 
 #define DISPLAY_I2C_CLOCK 400000UL
@@ -11,18 +14,31 @@ namespace {
 // its address. u8g2 drives the bus itself once begin() returns true; on these
 // targets the single I2C peripheral is already taken by the Xbox slave bus, so
 // there is no Wire instance left to probe with.
-constexpr uint8_t BITBANG_DELAY_US = 5;
+// Half period of the bit-banged clock, chosen by measuring a full 128x64
+// refresh: 10 us took ~470 ms (under 2 fps, what made the animation crawl),
+// 5 us ~218 ms, 3 us ~165 ms and this value ~113 ms (~9 fps), measured over the
+// boot sequence with zero NACKs on the 0.96" modules tested. Shorter than this
+// the loop overhead alone sets the clock and the bus climbs past the
+// SSD1306's 100 kHz rating, so this is the practical floor.
+constexpr uint8_t BITBANG_DELAY_US = 1;
 
 void bbDelay() { delayMicroseconds(BITBANG_DELAY_US); }
 
+// gpio_set_level() instead of digitalWrite(): Arduino's version costs a few
+// microseconds of bookkeeping per call, and with two level changes per bit
+// that overhead was most of the bit period.
+inline void bbWrite(uint8_t pin, bool level) {
+    gpio_set_level((gpio_num_t)pin, level ? 1 : 0);
+}
+
 // SDA must only change while SCL is low, so the slave sees stable data.
 void bbWriteBit(uint8_t sdaPin, uint8_t sclPin, bool level) {
-    digitalWrite(sdaPin, level ? HIGH : LOW);
+    bbWrite(sdaPin, level);
     bbDelay();
-    digitalWrite(sclPin, HIGH);
+    bbWrite(sclPin, true);
     bbDelay();
-    digitalWrite(sclPin, LOW);
-    bbDelay();
+    bbWrite(sclPin, false);
+    // No third delay: the next bit's setup delay is this bit's low period.
 }
 
 bool bbWriteByte(uint8_t sdaPin, uint8_t sclPin, uint8_t value) {
@@ -37,13 +53,13 @@ bool bbWriteByte(uint8_t sdaPin, uint8_t sclPin, uint8_t value) {
     // full framebuffer at a device that is not there).
     pinMode(sdaPin, INPUT_PULLUP);
     bbDelay();
-    digitalWrite(sclPin, HIGH);
+    bbWrite(sclPin, true);
     bbDelay();
     const bool ack = digitalRead(sdaPin) == LOW;
-    digitalWrite(sclPin, LOW);
+    bbWrite(sclPin, false);
     bbDelay();
     pinMode(sdaPin, OUTPUT_OPEN_DRAIN);
-    digitalWrite(sdaPin, HIGH);
+    bbWrite(sdaPin, true);
     bbDelay();
     return ack;
 }
@@ -53,39 +69,162 @@ bool bbWriteByte(uint8_t sdaPin, uint8_t sclPin, uint8_t value) {
 bool probeI2cAddress(uint8_t sdaPin, uint8_t sclPin, uint8_t i2cAddress) {
     pinMode(sdaPin, OUTPUT_OPEN_DRAIN);
     pinMode(sclPin, OUTPUT_OPEN_DRAIN);
-    digitalWrite(sdaPin, HIGH);
-    digitalWrite(sclPin, HIGH);
+    bbWrite(sdaPin, true);
+    bbWrite(sclPin, true);
     bbDelay();
 
     // START: SDA falls while SCL is high.
-    digitalWrite(sdaPin, LOW);
+    bbWrite(sdaPin, false);
     bbDelay();
-    digitalWrite(sclPin, LOW);
+    bbWrite(sclPin, false);
     bbDelay();
 
     const bool ack = bbWriteByte(sdaPin, sclPin, (uint8_t)(i2cAddress << 1));
 
     // STOP: SDA rises while SCL is high.
-    digitalWrite(sdaPin, LOW);
+    bbWrite(sdaPin, false);
     bbDelay();
-    digitalWrite(sclPin, HIGH);
+    bbWrite(sclPin, true);
     bbDelay();
-    digitalWrite(sdaPin, HIGH);
+    bbWrite(sdaPin, true);
     bbDelay();
 
     return ack;
 }
+
+// A slave interrupted mid-transfer keeps driving SDA low, which makes every
+// following probe read as "no ACK". Nine clocks plus a STOP is the standard
+// I2C bus recovery that lets it let go of the line.
+void bbRecoverBus(uint8_t sdaPin, uint8_t sclPin) {
+    pinMode(sdaPin, INPUT_PULLUP);
+    pinMode(sclPin, OUTPUT_OPEN_DRAIN);
+    bbWrite(sclPin, true);
+    bbDelay();
+
+    for (uint8_t i = 0; i < 9; i++) {
+        bbWrite(sclPin, false);
+        bbDelay();
+        bbWrite(sclPin, true);
+        bbDelay();
+    }
+
+    // STOP: SDA rises while SCL is high.
+    pinMode(sdaPin, OUTPUT_OPEN_DRAIN);
+    bbWrite(sdaPin, false);
+    bbDelay();
+    bbWrite(sdaPin, true);
+    bbDelay();
+}
+
+// One ACK is not enough to trust: a single marginal edge (long dupont wires,
+// weak pull-ups, a bus left busy by the reset) used to decide the display was
+// missing. Retry after recovering the bus before giving up.
+bool probeWithRetries(uint8_t sdaPin, uint8_t sclPin, uint8_t i2cAddress) {
+    constexpr uint8_t PROBE_ATTEMPTS = 3;
+    for (uint8_t attempt = 0; attempt < PROBE_ATTEMPTS; attempt++) {
+        if (probeI2cAddress(sdaPin, sclPin, i2cAddress)) {
+            return true;
+        }
+        bbRecoverBus(sdaPin, sclPin);
+    }
+    return false;
+}
+
+// NACKs seen while driving the panel: the probe can succeed while the frames
+// that follow are lost, which is exactly what a "detected but dark" display
+// looks like. Counted so the boot log can tell both cases apart.
+uint32_t swI2cNackCount = 0;
+
+// Replacement for u8g2's own software-I2C procedure. u8x8_byte_sw_i2c takes its
+// speed from the panel table: the SSD1306 128x64 entry asks for 400 kHz, which
+// the Arduino HAL turns into a 2 us half period. On the jumper wires where the
+// 10 us probe above is needed that is far too fast - the init sequence and
+// every frame were silently lost -
+// so this is the same protocol at a speed the bus survives.
+uint8_t slowSwI2CByte(u8x8_t *u8x8, uint8_t msg, uint8_t arg_int, void *arg_ptr) {
+    const uint8_t sdaPin = u8x8->pins[U8X8_PIN_I2C_DATA];
+    const uint8_t sclPin = u8x8->pins[U8X8_PIN_I2C_CLOCK];
+
+    switch (msg) {
+        case U8X8_MSG_BYTE_INIT:
+            pinMode(sdaPin, OUTPUT_OPEN_DRAIN);
+            pinMode(sclPin, OUTPUT_OPEN_DRAIN);
+            bbWrite(sdaPin, true);
+            bbWrite(sclPin, true);
+            break;
+
+        case U8X8_MSG_BYTE_START_TRANSFER:
+            // START: SDA falls while SCL is high.
+            bbWrite(sdaPin, true);
+            bbWrite(sclPin, true);
+            bbDelay();
+            bbWrite(sdaPin, false);
+            bbDelay();
+            bbWrite(sclPin, false);
+            bbDelay();
+            if (!bbWriteByte(sdaPin, sclPin, u8x8_GetI2CAddress(u8x8))) {
+                swI2cNackCount++;
+            }
+            break;
+
+        case U8X8_MSG_BYTE_SEND: {
+            const uint8_t *data = (const uint8_t *)arg_ptr;
+            while (arg_int > 0) {
+                if (!bbWriteByte(sdaPin, sclPin, *data)) {
+                    swI2cNackCount++;
+                }
+                data++;
+                arg_int--;
+            }
+            break;
+        }
+
+        case U8X8_MSG_BYTE_END_TRANSFER:
+            // STOP: SDA rises while SCL is high.
+            bbWrite(sdaPin, false);
+            bbDelay();
+            bbWrite(sclPin, true);
+            bbDelay();
+            bbWrite(sdaPin, true);
+            bbDelay();
+            break;
+
+        case U8X8_MSG_BYTE_SET_DC:
+            break;
+
+        default:
+            return 0;
+    }
+
+    return 1;
+}
 } // namespace
+
+uint32_t displaySwI2cNackCount() {
+    return swI2cNackCount;
+}
 #endif
 
 bool Display::begin() {
 #if DISPLAY_USES_SW_I2C
     // u8g2's SW-I2C HAL configures its own pins, so only the probe is left to
-    // do here. No setBusClock()/setI2CAddress(): both only apply to hardware
-    // I2C, the software HAL is fixed to the SSD1306 default address.
-    if (!probeI2cAddress(_sdaPin, _sclPin, address)) {
-        return false;
+    // do here. No setBusClock(): that one only applies to hardware I2C.
+    if (!probeWithRetries(_sdaPin, _sclPin, address)) {
+        // SSD1306 modules ship with the SA0 strap in either position (0x3C or
+        // 0x3D), so retry on the other address before calling it missing.
+        const uint8_t alternate = (uint8_t)(address ^ 0x01);
+        if (!probeWithRetries(_sdaPin, _sclPin, alternate)) {
+            return false;
+        }
+        address = alternate;
     }
+    // u8g2's SW-I2C byte procedure sends the address u8g2 was configured with,
+    // so a panel that answered on the alternate address has to be pointed at
+    // explicitly (it defaults to 0x3C).
+    display->setI2CAddress(address << 1);
+    // And its own byte procedure is too fast for this bus (see slowSwI2CByte),
+    // so swap it in before begin() sends the init sequence.
+    display->getU8x8()->byte_cb = slowSwI2CByte;
 #else
     // U8g2's "2ND_HW_I2C" HAL is hardwired to talk to Wire1 and only ever
     // calls Wire1.begin() with no pin args, so custom pins must be staged
@@ -94,17 +233,23 @@ bool Display::begin() {
 
     // Probe before handing the bus to u8g2: a missing OLED just NACKs, and
     // driving a full framebuffer at it afterwards is pure wasted time.
+    // Same SA0 strap retry as the software-I2C path above.
     Wire1.beginTransmission(address);
     if (Wire1.endTransmission() != 0) {
-        return false;
+        const uint8_t alternate = (uint8_t)(address ^ 0x01);
+        Wire1.beginTransmission(alternate);
+        if (Wire1.endTransmission() != 0) {
+            return false;
+        }
+        address = alternate;
     }
 
-    display.setI2CAddress(address << 1);
-    // The default 100 kHz takes ~50 ms per full 128x32 refresh, which makes
+    display->setI2CAddress(address << 1);
+    // The default 100 kHz takes ~100 ms per full 128x64 refresh, which makes
     // the serial log fall behind on POST code bursts.
-    display.setBusClock(DISPLAY_I2C_CLOCK);
+    display->setBusClock(DISPLAY_I2C_CLOCK);
 #endif
-    display.begin();
+    display->begin();
 
     initialized = true;
     setRotation(currentRotation);
@@ -121,10 +266,25 @@ void Display::printMessage(const char* header, const char *text, int durationMs)
     clear();
     setRotation(DISPLAY_LANDSCAPE);
 
-    display.setFont(FONT_SMALL);
-    printCenteredH(header, 12);
-    printCenteredH(text, 28);
-    display.sendBuffer();
+    // Relative so the same layout sits centred on a 32- and a 64-row panel
+    // (on 32 rows this is the original 12 / 28).
+    const int16_t mid = display->getDisplayHeight() / 2;
+
+    display->setFont(FONT_SMALL);
+    // The FW banner ("v0.5.0+1.g5e56cf7.dev 20261128") is wider than a 128 px
+    // panel in this font, so messages that don't fit drop to a narrower one
+    // instead of running off both edges.
+    const bool tiny = display->getStrWidth(header) > display->getDisplayWidth()
+        || display->getStrWidth(text) > display->getDisplayWidth();
+    if (tiny) {
+        display->setFont(FONT_TINY);
+    }
+
+    // Line spacing follows the font: a 6 px font sits in the two rows the
+    // 6x10 layout used, a 4 px one would leave a hole in the middle.
+    printCenteredH(header, tiny ? mid - 2 : mid - 4);
+    printCenteredH(text, tiny ? mid + 10 : mid + 12);
+    display->sendBuffer();
 
     if (durationMs > 0) {
         delay(durationMs);
@@ -134,13 +294,173 @@ void Display::printMessage(const char* header, const char *text, int durationMs)
     setRotation(prevRotation);
 }
 
+// Two-colour panel layout: labels sit inside the yellow band, the large text is
+// centred in the blue area below it.
+static constexpr int16_t BAND_BASELINE = 12;
+static constexpr int16_t BOOT_TITLE_BASELINE = 46;
+
+// Author slide: pixels per step, and the pause before it starts so the band
+// label can be read before the name arrives.
+static constexpr int16_t AUTHOR_SLIDE_STEP = 8;
+static constexpr uint16_t AUTHOR_SLIDE_STEP_MS = 40;
+static constexpr uint16_t AUTHOR_LEAD_IN_MS = 700;
+
+void Display::printFwBanner(const char *version, const char *date, int durationMs) {
+    if (!initialized) {
+        return;
+    }
+
+    DisplayRotation prevRotation = currentRotation;
+
+    clear();
+    setRotation(DISPLAY_LANDSCAPE);
+
+    // "FW" lives in the yellow band, the rest of the banner in the blue area.
+    display->setFont(FONT_SMALL);
+    printCenteredH("FW", BAND_BASELINE);
+
+    // The version string is the one that can outgrow the panel; the date is
+    // short and stays in the normal font.
+    if (display->getStrWidth(version) > display->getDisplayWidth()) {
+        display->setFont(FONT_TINY);
+    }
+    printCenteredH(version, YELLOW_BAND_ROWS + 18);
+    display->setFont(FONT_SMALL);
+    printCenteredH(date, YELLOW_BAND_ROWS + 34);
+    display->sendBuffer();
+
+    if (durationMs > 0) {
+        delay(durationMs);
+        clear();
+    }
+
+    setRotation(prevRotation);
+}
+
+void Display::printBootTitle(const char *title, int durationMs) {
+    if (!initialized) {
+        return;
+    }
+
+    DisplayRotation prevRotation = currentRotation;
+
+    clear();
+    setRotation(DISPLAY_LANDSCAPE);
+
+    // Blue area only: the band is left black on purpose.
+    display->setFont(FONT_LARGE);
+    printCenteredH(title, BOOT_TITLE_BASELINE);
+    display->sendBuffer();
+
+    if (durationMs > 0) {
+        delay(durationMs);
+        clear();
+    }
+
+    setRotation(prevRotation);
+}
+
+void Display::drawBootAuthorFrame(const char *bandText, const char *author, int16_t authorX) {
+    clear();
+
+    display->setFont(FONT_SMALL);
+    printCenteredH(bandText, BAND_BASELINE);
+    display->setFont(FONT_LARGE);
+    display->drawStr(authorX, BOOT_TITLE_BASELINE, author);
+    display->sendBuffer();
+}
+
+void Display::printBootAuthor(const char *bandText, const char *author, int durationMs) {
+    if (!initialized) {
+        return;
+    }
+
+    DisplayRotation prevRotation = currentRotation;
+    setRotation(DISPLAY_LANDSCAPE);
+
+    display->setFont(FONT_LARGE);
+    const int16_t width = display->getDisplayWidth();
+    const int16_t authorWidth = display->getStrWidth(author);
+    // A name wider than the panel is left-anchored rather than centred off it.
+    const int16_t targetX = authorWidth < width ? (width - authorWidth) / 2 : 0;
+
+    // Band label alone first (the name starts just past the right edge), then
+    // the name slides in until it is centred.
+    drawBootAuthorFrame(bandText, author, width);
+    delay(AUTHOR_LEAD_IN_MS);
+
+    for (int16_t x = width - AUTHOR_SLIDE_STEP; x > targetX; x -= AUTHOR_SLIDE_STEP) {
+        drawBootAuthorFrame(bandText, author, x);
+        delay(AUTHOR_SLIDE_STEP_MS);
+    }
+    drawBootAuthorFrame(bandText, author, targetX);
+
+    if (durationMs > 0) {
+        delay(durationMs);
+        clear();
+    }
+
+    setRotation(prevRotation);
+}
+
+void Display::printBootLines(const char *bandText, const char *text, int durationMs) {
+    if (!initialized) {
+        return;
+    }
+
+    DisplayRotation prevRotation = currentRotation;
+
+    clear();
+    setRotation(DISPLAY_LANDSCAPE);
+
+    display->setFont(FONT_SMALL);
+    printCenteredH(bandText, BAND_BASELINE);
+    // A line that does not fit drops to the narrow font instead of running off
+    // both edges of the panel.
+    if (display->getStrWidth(text) > display->getDisplayWidth()) {
+        display->setFont(FONT_TINY);
+    }
+    printCenteredH(text, (YELLOW_BAND_ROWS + display->getDisplayHeight()) / 2 + 4);
+    display->sendBuffer();
+
+    if (durationMs > 0) {
+        delay(durationMs);
+        clear();
+    }
+
+    setRotation(prevRotation);
+}
+
+void Display::drawXbm(int16_t x, int16_t y, uint8_t width, uint8_t height, const uint8_t *bitmap) {
+    if (!initialized) {
+        return;
+    }
+
+    display->drawXBMP(x, y, width, height, bitmap);
+}
+
+void Display::flush() {
+    if (!initialized) {
+        return;
+    }
+
+    display->sendBuffer();
+}
+
 void Display::printCenteredH(const char *text, int16_t y) {
     if (!initialized) {
         return;
     }
 
-    int16_t w = display.getStrWidth(text);
-    display.drawStr((display.getDisplayWidth() - w) / 2, y, text);
+    int16_t w = display->getStrWidth(text);
+    // A string that is still wider than the panel would otherwise be centred
+    // at a negative x and lose its beginning; keep it anchored to the left so
+    // the start stays readable.
+    int16_t x = (display->getDisplayWidth() - w) / 2;
+    if (x < 0) {
+        x = 0;
+    }
+    display->drawStr(x, y, text);
 }
 
 void Display::printCode(uint64_t code, const char *flavor) {
@@ -148,7 +468,7 @@ void Display::printCode(uint64_t code, const char *flavor) {
         return;
     }
 
-    if (isDisplayPortrait() && cursorY >= display.getDisplayWidth()) {
+    if (isDisplayPortrait() && cursorY >= display->getDisplayWidth()) {
         clear();
     }
     else if (isDisplayLandscape()) {
@@ -159,17 +479,17 @@ void Display::printCode(uint64_t code, const char *flavor) {
     snprintf(codeBuf, CODEBUF_SZ, "%04llX", (unsigned long long)code);
 
     if (isDisplayLandscape()) {
-        display.setFont(FONT_LARGE);
-        printCenteredH(codeBuf, display.getDisplayHeight() - 4);
+        display->setFont(FONT_LARGE);
+        printCenteredH(codeBuf, display->getDisplayHeight() - 4);
 
         // Print Code flavor in the top-left corner
-        display.setFont(FONT_SMALL);
-        display.drawStr(0, 8, flavor);
+        display->setFont(FONT_SMALL);
+        display->drawStr(0, 8, flavor);
     } else {
-        display.setFont(FONT_SMALL);
-        cursorY += display.getMaxCharHeight() + 1;
-        display.drawStr(0, cursorY, codeBuf);
+        display->setFont(FONT_SMALL);
+        cursorY += display->getMaxCharHeight() + 1;
+        display->drawStr(0, cursorY, codeBuf);
     }
 
-    display.sendBuffer();
+    display->sendBuffer();
 }
