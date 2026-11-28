@@ -30,13 +30,20 @@ bool bbWriteByte(uint8_t sdaPin, uint8_t sclPin, uint8_t value) {
         bbWriteBit(sdaPin, sclPin, (value >> bit) & 0x01);
     }
 
-    // ACK slot: release SDA and let the slave pull it low.
-    digitalWrite(sdaPin, HIGH);
+    // ACK slot: release SDA and let the slave pull it low. Switch to
+    // INPUT_PULLUP before reading: OUTPUT_OPEN_DRAIN leaves the input path
+    // disabled on ESP32, so digitalRead() would always report 0 and a missing
+    // OLED would look like an ACK (and then every message would bit-bang a
+    // full framebuffer at a device that is not there).
+    pinMode(sdaPin, INPUT_PULLUP);
     bbDelay();
     digitalWrite(sclPin, HIGH);
     bbDelay();
     const bool ack = digitalRead(sdaPin) == LOW;
     digitalWrite(sclPin, LOW);
+    bbDelay();
+    pinMode(sdaPin, OUTPUT_OPEN_DRAIN);
+    digitalWrite(sdaPin, HIGH);
     bbDelay();
     return ack;
 }
