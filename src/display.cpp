@@ -471,13 +471,26 @@ void Display::printAppGuide(const char *bandText, const char *line1, const char 
     setRotation(prevRotation);
 }
 
-void Display::printBandHint(const char *text) {
+int16_t Display::bandTextWidth(const char *text) {
+    if (!initialized) {
+        return 0;
+    }
+
+    display->setFont(FONT_SMALL);
+    return (int16_t)display->getStrWidth(text);
+}
+
+void Display::drawBandMarquee(const char *text, int16_t x) {
     if (!initialized) {
         return;
     }
 
     display->setFont(FONT_SMALL);
-    printCenteredH(text, BAND_BASELINE);
+    // Clear just the band: the idle logo sits in the blue area and must stay.
+    display->setDrawColor(0);
+    display->drawBox(0, 0, display->getDisplayWidth(), YELLOW_BAND_ROWS);
+    display->setDrawColor(1);
+    display->drawStr(x, BAND_BASELINE, text);
     // Only the band rows differ from what the panel shows, so push() sends one
     // 16-row strip instead of the whole frame.
     push();

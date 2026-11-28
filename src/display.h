@@ -129,9 +129,12 @@ public:
     // replaces the idle logo so the panel says what is still missing.
     void printAppGuide(const char *bandText, const char *line1, const char *line2,
                        const char *line3, int durationMs = 0);
-    // Draws one line in the yellow band over whatever is already there (the idle
-    // logo keeps the blue area), so the reminder costs a band-sized refresh.
-    void printBandHint(const char *text);
+    // Marquee for the yellow band: draws `text` at horizontal offset `x` with
+    // the band cleared first (the idle logo in the blue area is left alone) and
+    // pushes only the band rows. Reports the text width so the caller knows when
+    // it has scrolled fully out.
+    int16_t bandTextWidth(const char *text);
+    void drawBandMarquee(const char *text, int16_t x);
     // Compositing for the idle animation: drawXbm() places one XBM bitmap
     // (1 = pixel on) without sending it, flush() pushes the frame out. Without
     // the split every animation frame would cost two full panel refreshes.

@@ -135,9 +135,18 @@ resets the timestamp, `l` prints the last codes.
   SOF-based, so it stays true once the host closes the port). A host closing the COM port is
   therefore invisible to the firmware; making it work needs the app to send a goodbye command
   (or an ESP32-S3 build, whose `USBCDC` does expose `dtr()`).
-- While the logo is held and no code arrives, `serviceIdleHint()` writes `ELEGI XBOX Y
-  CONECTA` into the yellow band after `IDLE_HINT_MS` (45 s) through `printBandHint()`; the
-  band is free because the art inks y 20..56. The burn-in redraw puts the hint back.
+- While the logo is held and no code arrives, `serviceIdleHint()` scrolls "Elige el modelo
+  de Xbox One y luego presiona conectar" through the yellow band (`drawBandMarquee()`):
+  `IDLE_HINT_DELAY_MS` (10 s) after the animation settles, then 2 px every
+  `MARQUEE_STEP_MS` (40 ms) until the text leaves on the left, `IDLE_HINT_GAP_MS` (30 s)
+  pause, repeat. The band is free because the art inks y 20..56, and each step only pushes
+  the 16 band rows. The burn-in redraw re-draws the marquee at its current offset.
+- Connect/disconnect resets are **not** a firmware bug: the USB-Serial-JTAG decodes DTR/RTS
+  like esptool's auto-reset, so a serial app that asserts them reboots the chip into the
+  ROM bootloader (`rst:0x15 (USB_UART_CHIP_RESET)`, `boot:0x7 (DOWNLOAD)`, measured). The
+  ESP32-C3 has no `USB_UART_CHIP_RST_DIS` bit (the field does not exist in its register
+  struct, unlike C6+), so the host app must leave both lines alone (`DtrEnable = false`,
+  `RtsEnable = false`) to keep a session alive.
 - Boot sequence (`printFwVersion` + `printCredits` in `main.cpp`): FW banner → "XPost32"
   alone in blue → "Presented by" in the band with "Alexminator" sliding in from the right
   → "a clone of" / "Pico Durango Post" → idle logo animation. Dwell times are

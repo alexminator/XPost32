@@ -150,8 +150,8 @@ uint32_t postAnimNextMs = 0;
 // blue area, so moving it up would push it back into the yellow band. With
 // POST_ANIM_Y_OFFSET the image inks y 16..56 and x 45..82, so +4 rows and +-2
 // columns still fit the 128x64 panel.
-constexpr uint16_t ANTI_BURN_IN_DELAY_MS = 120000;
-constexpr uint16_t ANTI_BURN_IN_STEP_MS = 60000;
+constexpr uint32_t ANTI_BURN_IN_DELAY_MS = 120000;
+constexpr uint32_t ANTI_BURN_IN_STEP_MS = 60000;
 constexpr int8_t BURN_IN_OFFSETS[4][2] = {{0, 0}, {2, 2}, {0, 4}, {-2, 2}};
 uint8_t burnInPhase = 0;
 
@@ -171,24 +171,61 @@ void showAppGuide() {
                                           "3 Mira la app");
 }
 
-// The idle logo alone does not explain why no codes arrive, so after a while the
-// band starts pointing at the app. Fits the band at 20 chars in the 6x10 font.
-constexpr uint16_t IDLE_HINT_MS = 45000;
-constexpr const char *IDLE_HINT_TEXT = "ELEGI XBOX Y CONECTA";
+// The idle logo alone does not explain why no codes arrive, so once the animation
+// has settled the band starts scrolling the instruction: it enters from the
+// right, leaves on the left, and comes back after a pause until the app shows up.
+constexpr uint32_t IDLE_HINT_DELAY_MS = 10000;
+constexpr uint32_t IDLE_HINT_GAP_MS = 30000;
+constexpr uint16_t MARQUEE_STEP_MS = 40;
+constexpr int16_t MARQUEE_STEP_PX = 2;
+constexpr const char *IDLE_HINT_TEXT = "Elige el modelo de Xbox One y luego presiona conectar";
 
-bool idleHintActive = false;
-uint32_t idleHintAtMs = 0;
+enum IdleHintPhase : uint8_t {
+    HINT_WAITING,  // pause before a pass starts
+    HINT_SCROLLING,
+    HINT_GAP,      // pause after the text left the panel
+};
+
+IdleHintPhase idleHintPhase = HINT_WAITING;
+uint32_t idleHintNextMs = 0;
+int16_t marqueeX = 0;
+int16_t marqueeWidth = 0;
 
 void serviceIdleHint() {
-    if (idleHintActive || !postAnimHolding) {
-        return;
-    }
-    if ((int32_t)(millis() - idleHintAtMs) < 0) {
+    if (!postAnimHolding) {
         return;
     }
 
-    idleHintActive = true;
-    runtimeState.display()->printBandHint(IDLE_HINT_TEXT);
+    const uint32_t now = millis();
+    if ((int32_t)(now - idleHintNextMs) < 0) {
+        return;
+    }
+
+    Display *display = runtimeState.display();
+    switch (idleHintPhase) {
+        case HINT_WAITING:
+            marqueeWidth = display->bandTextWidth(IDLE_HINT_TEXT);
+            marqueeX = (int16_t)display->getDisplayWidth();
+            idleHintPhase = HINT_SCROLLING;
+            idleHintNextMs = now;
+            break;
+
+        case HINT_SCROLLING:
+            display->drawBandMarquee(IDLE_HINT_TEXT, marqueeX);
+            marqueeX = (int16_t)(marqueeX - MARQUEE_STEP_PX);
+            if (marqueeX < -marqueeWidth) {
+                idleHintPhase = HINT_GAP;
+                idleHintNextMs = now + IDLE_HINT_GAP_MS;
+            } else {
+                idleHintNextMs = now + MARQUEE_STEP_MS;
+            }
+            break;
+
+        case HINT_GAP:
+            idleHintPhase = HINT_WAITING;
+            idleHintNextMs = now;
+            break;
+    }
 }
 // Bitmap currently on the panel (nullptr = blank), so frames that share an
 // image cost no refresh at all.
@@ -197,7 +234,7 @@ const uint8_t *postAnimShown = nullptr;
 void startPostAnim() {
     postAnimRunning = true;
     postAnimHolding = false;
-    idleHintActive = false;
+    idleHintPhase = HINT_WAITING;
     burnInPhase = 0;
     postAnimFrame = 0;
     postAnimNextMs = millis();
@@ -227,9 +264,9 @@ void serviceBurnInShift() {
                          POST_ANIM_WIDTH, frame.rows, frame.data);
     }
     display->flush();
-    if (idleHintActive) {
-        // The redraw above cleared the band, so put the reminder back.
-        display->printBandHint(IDLE_HINT_TEXT);
+    if (idleHintPhase == HINT_SCROLLING) {
+        // The redraw above cleared the band, so put the marquee back.
+        display->drawBandMarquee(IDLE_HINT_TEXT, marqueeX);
     }
     postAnimShown = nullptr;
     postAnimNextMs = now + ANTI_BURN_IN_STEP_MS;
@@ -270,7 +307,7 @@ void servicePostAnim() {
         // code clears it, and from here on it is only nudged to spare the panel.
         postAnimRunning = false;
         postAnimHolding = true;
-        idleHintAtMs = now + IDLE_HINT_MS;
+        idleHintNextMs = now + IDLE_HINT_DELAY_MS;
         postAnimNextMs = now + ANTI_BURN_IN_DELAY_MS;
         return;
     }
