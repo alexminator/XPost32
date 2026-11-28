@@ -34,11 +34,11 @@ presentation, idle animation, on-panel help and a connect that works at any mome
   credits (`Presented by` / `Alexminator`, `a clone of` / `Pico Durango Post`). The
   yellow band at the top of these modules is used for labels, the blue area for the
   large text.
-- **Idle Xbox-logo animation** once POST monitoring starts, followed by a reminder
-  that scrolls through the yellow band every few seconds: "Elige el modelo de Xbox One
-  y luego presiona conectar". The held logo is also nudged a couple of pixels every
-  minute to spare the OLED; the reminder scrolls inside the band and leaves the logo
-  untouched.
+- **Idle Xbox-logo animation** once POST monitoring starts, followed by two reminders that
+  alternate through the yellow band: "Con la aplicacion abierta y conectado al PC: elige
+  puerto, modelo de Xbox y presiona conectar" and "Sin conexion al PC: enciende la Xbox
+  One y los codigos apareceran aqui". The held logo is also nudged a couple of pixels every minute to spare
+  the OLED; the reminders scroll inside the band and leave the logo untouched.
 - **On-panel guide** while the desktop app is connected and the console has not sent a
   code yet: `APP CONECTADA` → `1 Enciende la Xbox`, `2 Reinicia la consola`,
   `3 Mira la app`.

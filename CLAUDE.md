@@ -152,11 +152,14 @@ resets the timestamp, `l` prints the last codes.
   SOF-based, so it stays true once the host closes the port). A host closing the COM port is
   therefore invisible to the firmware; making it work needs the app to send a goodbye command
   (or an ESP32-S3 build, whose `USBCDC` does expose `dtr()`).
-- While the logo is held and no code arrives, `serviceIdleHint()` scrolls "Elige el modelo
-  de Xbox One y luego presiona conectar" through the yellow band (`drawBandMarquee()`):
+- While the logo is held and no code arrives, `serviceIdleHint()` scrolls one of the two
+  `IDLE_HINTS` through the yellow band (`drawBandMarquee()`):
+  "Con la aplicacion abierta y conectado al PC: elige puerto, modelo de Xbox y presiona
+  conectar" and "Sin conexion al PC: enciende la Xbox One y los codigos apareceran aqui".
   `IDLE_HINT_DELAY_MS` (5 s) after the animation settles, then 2 px every
-  `MARQUEE_STEP_MS` (40 ms) until the text leaves on the left, `IDLE_HINT_GAP_MS` (10 s)
-  pause, repeat. The band is free because the art inks y 20..56, and each step only pushes
+  `MARQUEE_STEP_MS` (60 ms, i.e. 33 px/s) until the message leaves on the left,
+  `IDLE_HINT_GAP_MS` (5 s) pause while `idleHintIndex` advances, so the two messages
+  alternate and each pass takes 12-17 s. The band is free because the art inks y 20..56, and each step only pushes
   the 16 band rows. The last step draws at `-width - 1`, which clears the band (a smaller
   bound left a pixel of the final "r" on the panel for the whole pause). The burn-in redraw
   re-draws the marquee at its current offset.

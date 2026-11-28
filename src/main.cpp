@@ -199,13 +199,22 @@ void showAppGuide() {
 }
 
 // The idle logo alone does not explain why no codes arrive, so once the animation
-// has settled the band starts scrolling the instruction: it enters from the
-// right, leaves on the left, and comes back after a pause until the app shows up.
+// has settled the band starts scrolling the instructions: one message enters from
+// the right, leaves on the left, and the other one follows after a short pause, over
+// and over until the first POST code arrives.
 constexpr uint32_t IDLE_HINT_DELAY_MS = 5000;
-constexpr uint32_t IDLE_HINT_GAP_MS = 10000;
-constexpr uint16_t MARQUEE_STEP_MS = 40;
+constexpr uint32_t IDLE_HINT_GAP_MS = 5000;
+constexpr uint16_t MARQUEE_STEP_MS = 60;
 constexpr int16_t MARQUEE_STEP_PX = 2;
-constexpr const char *IDLE_HINT_TEXT = "Elige el modelo de Xbox One y luego presiona conectar";
+// One message per way of using the board: with the PC application, or standalone with
+// only the panel. They alternate, so each pass stays at 12-17 s instead of the ~30 s a
+// single combined sentence took, and it scrolls at 33 px/s to stay readable.
+constexpr const char *IDLE_HINTS[] = {
+    "Con la aplicacion abierta y conectado al PC: elige puerto, modelo de Xbox y presiona "
+    "conectar",
+    "Sin conexion al PC: enciende la Xbox One y los codigos apareceran aqui",
+};
+constexpr uint8_t IDLE_HINT_COUNT = sizeof(IDLE_HINTS) / sizeof(IDLE_HINTS[0]);
 
 enum IdleHintPhase : uint8_t {
     HINT_WAITING,  // pause before a pass starts
@@ -214,6 +223,7 @@ enum IdleHintPhase : uint8_t {
 };
 
 IdleHintPhase idleHintPhase = HINT_WAITING;
+uint8_t idleHintIndex = 0;  // which of IDLE_HINTS the next pass shows
 uint32_t idleHintNextMs = 0;
 int16_t marqueeX = 0;
 int16_t marqueeWidth = 0;
@@ -231,14 +241,14 @@ void serviceIdleHint() {
     Display *display = runtimeState.display();
     switch (idleHintPhase) {
         case HINT_WAITING:
-            marqueeWidth = display->bandTextWidth(IDLE_HINT_TEXT);
+            marqueeWidth = display->bandTextWidth(IDLE_HINTS[idleHintIndex]);
             marqueeX = (int16_t)display->getDisplayWidth();
             idleHintPhase = HINT_SCROLLING;
             idleHintNextMs = now;
             break;
 
         case HINT_SCROLLING:
-            display->drawBandMarquee(IDLE_HINT_TEXT, marqueeX);
+            display->drawBandMarquee(IDLE_HINTS[idleHintIndex], marqueeX);
             // One pixel past the text width: the last glyph is fully off the
             // panel here, so the band is left clean instead of keeping a sliver
             // of the final letter for the whole pause.
@@ -252,6 +262,9 @@ void serviceIdleHint() {
             break;
 
         case HINT_GAP:
+            // The message that just left is done: the other way of using the board
+            // gets the next pass.
+            idleHintIndex = (uint8_t)((idleHintIndex + 1) % IDLE_HINT_COUNT);
             idleHintPhase = HINT_WAITING;
             idleHintNextMs = now;
             break;
@@ -296,7 +309,7 @@ void serviceBurnInShift() {
     display->flush();
     if (idleHintPhase == HINT_SCROLLING) {
         // The redraw above cleared the band, so put the marquee back.
-        display->drawBandMarquee(IDLE_HINT_TEXT, marqueeX);
+        display->drawBandMarquee(IDLE_HINTS[idleHintIndex], marqueeX);
     }
     postAnimShown = nullptr;
     postAnimNextMs = now + ANTI_BURN_IN_STEP_MS;
