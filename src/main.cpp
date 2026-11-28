@@ -138,17 +138,57 @@ void printCredits() {
 // awaited. It runs once and then holds its last frame (logo plus caption) until
 // the console sends data, so the wait does not look like a dead display.
 bool postAnimRunning = false;
+// The animation finished and its last frame is being held: the panel is static,
+// so it is time to start nudging it to avoid burning the OLED.
+bool postAnimHolding = false;
 uint8_t postAnimFrame = 0;
 uint32_t postAnimNextMs = 0;
+
+// A logo left in the same place for hours leaves a ghost on the panel, so once
+// the animation has settled it is moved a couple of pixels every minute. The
+// offsets keep the whole image on-panel (the logo inks x 47..80, y 14..50).
+constexpr uint16_t ANTI_BURN_IN_DELAY_MS = 120000;
+constexpr uint16_t ANTI_BURN_IN_STEP_MS = 60000;
+constexpr int8_t BURN_IN_OFFSETS[4][2] = {{0, 0}, {2, 0}, {0, 2}, {2, 2}};
+uint8_t burnInPhase = 0;
 // Bitmap currently on the panel (nullptr = blank), so frames that share an
 // image cost no refresh at all.
 const uint8_t *postAnimShown = nullptr;
 
 void startPostAnim() {
     postAnimRunning = true;
+    postAnimHolding = false;
+    burnInPhase = 0;
     postAnimFrame = 0;
     postAnimNextMs = millis();
     postAnimShown = nullptr; // the caller just cleared the panel
+}
+
+void serviceBurnInShift() {
+    if (!postAnimHolding) {
+        return;
+    }
+
+    const uint32_t now = millis();
+    if ((int32_t)(now - postAnimNextMs) < 0) {
+        return;
+    }
+
+    burnInPhase = (uint8_t)((burnInPhase + 1) % 4);
+    const PostAnimFrame &frame = postAnimFrames[POST_ANIM_FRAME_COUNT - 1];
+    Display *display = runtimeState.display();
+
+    // Redraw from scratch at the new offset: the partial-update diff in push()
+    // then sends only the strip that actually moved.
+    display->clear();
+    if (frame.rows > 0) {
+        display->drawXbm(BURN_IN_OFFSETS[burnInPhase][0],
+                         (int16_t)frame.y + BURN_IN_OFFSETS[burnInPhase][1],
+                         POST_ANIM_WIDTH, frame.rows, frame.data);
+    }
+    display->flush();
+    postAnimShown = nullptr;
+    postAnimNextMs = now + ANTI_BURN_IN_STEP_MS;
 }
 
 void servicePostAnim() {
@@ -182,8 +222,11 @@ void servicePostAnim() {
     postAnimFrame = (uint8_t)(postAnimFrame + 1);
     if (postAnimFrame >= POST_ANIM_FRAME_COUNT) {
         // One pass only: the last frame stays on the panel until the first POST
-        // code clears it.
+        // code clears it, and from here on it is only nudged to spare the panel.
         postAnimRunning = false;
+        postAnimHolding = true;
+        postAnimNextMs = now + ANTI_BURN_IN_DELAY_MS;
+        return;
     }
     postAnimNextMs = now + POST_ANIM_FRAME_MS;
 }
@@ -474,6 +517,7 @@ void loop() {
     switch (runtimeState.getCurrentState()) {
         case STATE_RETURN_TO_REPL:
             postAnimRunning = false;
+            postAnimHolding = false;
             if (postMonitorRunning) {
                 postMonitorRunning = false;
             }
@@ -503,11 +547,13 @@ void loop() {
                     // The console is alive: the wait is over, so the idle
                     // animation gives the panel back to the codes.
                     postAnimRunning = false;
+                    postAnimHolding = false;
                     printCode(currentSegData.code, currentSegData.flavor, currentSegData.timestamp);
                 }
             }
 
             servicePostAnim();
+            serviceBurnInShift();
 
             // Losing codes silently makes a diagnostic tool lie, so surface it.
             uint16_t dropped = runtimeState.takeDroppedCodeCount();
