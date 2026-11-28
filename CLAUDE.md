@@ -43,6 +43,7 @@ src/config.cpp/h EEPROM-backed settings with CFG_VERSION migrations
 src/platform.cpp/h  per-SoC helpers (receiver task, pin validation, bootloader)
 src/codes.h      code flavour table
 src/colors.h     ANSI colours for serial output
+app/             desktop monitor (Avalonia/.NET 10), alternative to XboxPostcodeMonitor
 hooks/auto_firmware_version.py  PlatformIO pre-hook generating __FW_VERSION__/__BUILD_DATE__
 .github/workflows/build.yml     CI build + release packaging
 docs/            local planning docs - gitignored, never committed

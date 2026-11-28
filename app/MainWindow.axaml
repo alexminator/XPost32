@@ -1,0 +1,99 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="XPost32Monitor.MainWindow"
+        Title="XPost32 Monitor"
+        Width="1000" Height="660" MinWidth="820" MinHeight="480"
+        Background="#0f1216">
+
+  <Grid RowDefinitions="Auto,*,Auto" Margin="14" RowSpacing="12">
+
+    <!-- Connection bar -->
+    <Border Grid.Row="0" Background="#181d24" CornerRadius="8" Padding="12">
+      <Grid ColumnDefinitions="Auto,190,Auto,*,Auto" ColumnSpacing="10">
+        <TextBlock Text="Puerto" VerticalAlignment="Center" Foreground="#8b96a5" />
+        <ComboBox Grid.Column="1" x:Name="PortBox"
+                  ItemsSource="{Binding Ports}"
+                  SelectedItem="{Binding SelectedPort, Mode=TwoWay}"
+                  HorizontalAlignment="Stretch" />
+        <Button Grid.Column="2" x:Name="RefreshButton" Content="&#x21BB;"
+                ToolTip.Tip="Actualizar la lista de puertos" />
+        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="18" VerticalAlignment="Center">
+          <TextBlock Text="{Binding Firmware}" Foreground="#8b96a5" />
+          <TextBlock Text="{Binding DevicePins}" Foreground="#8b96a5" />
+        </StackPanel>
+        <Button Grid.Column="4" x:Name="ConnectButton" Content="{Binding ConnectLabel}"
+                MinWidth="120" HorizontalContentAlignment="Center"
+                Background="#1f6feb" Foreground="White" />
+      </Grid>
+    </Border>
+
+    <!-- Codes + last-value panel -->
+    <Grid Grid.Row="1" ColumnDefinitions="*,320" ColumnSpacing="12">
+
+      <Border Grid.Column="0" Background="#12161c" CornerRadius="8" Padding="8">
+        <Grid RowDefinitions="Auto,*">
+          <TextBlock Grid.Row="0" Text="Códigos POST" Foreground="#8b96a5" Margin="4,2,0,6" />
+          <ListBox Grid.Row="1" x:Name="CodeList" Background="Transparent"
+                   ItemsSource="{Binding Entries}">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Grid ColumnDefinitions="104,56,180,*">
+                  <TextBlock Text="{Binding ReceivedAt, StringFormat='{}{0:HH:mm:ss.fff}'}"
+                             Foreground="#5d6673" FontFamily="Consolas" FontSize="12" />
+                  <TextBlock Grid.Column="1" Text="{Binding FlavorName}"
+                             Foreground="#f0b429" FontFamily="Consolas" FontSize="12" />
+                  <TextBlock Grid.Column="2" Text="{Binding CodeHex}"
+                             Foreground="#67d8ff" FontFamily="Consolas" FontSize="13" />
+                  <TextBlock Grid.Column="3" Text="{Binding DeltaMs, StringFormat='+{0:0.000} mS'}"
+                             Foreground="#5d6673" FontFamily="Consolas" FontSize="12" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+      </Border>
+
+      <Border Grid.Column="1" Background="#12161c" CornerRadius="8" Padding="14">
+        <StackPanel Spacing="8">
+          <TextBlock Text="Último código por flavor" Foreground="#8b96a5" />
+          <Border Background="#0d1117" CornerRadius="6" Padding="10">
+            <StackPanel>
+              <TextBlock Text="CPU" Foreground="#5d6673" FontSize="11" />
+              <TextBlock Text="{Binding LastCpu}" Foreground="#67d8ff" FontFamily="Consolas" FontSize="20" />
+            </StackPanel>
+          </Border>
+          <Border Background="#0d1117" CornerRadius="6" Padding="10">
+            <StackPanel>
+              <TextBlock Text="SP" Foreground="#5d6673" FontSize="11" />
+              <TextBlock Text="{Binding LastSp}" Foreground="#67d8ff" FontFamily="Consolas" FontSize="20" />
+            </StackPanel>
+          </Border>
+          <Border Background="#0d1117" CornerRadius="6" Padding="10">
+            <StackPanel>
+              <TextBlock Text="SMC" Foreground="#5d6673" FontSize="11" />
+              <TextBlock Text="{Binding LastSmc}" Foreground="#67d8ff" FontFamily="Consolas" FontSize="20" />
+            </StackPanel>
+          </Border>
+          <Border Background="#0d1117" CornerRadius="6" Padding="10">
+            <StackPanel>
+              <TextBlock Text="OS" Foreground="#5d6673" FontSize="11" />
+              <TextBlock Text="{Binding LastOs}" Foreground="#67d8ff" FontFamily="Consolas" FontSize="20" />
+            </StackPanel>
+          </Border>
+          <TextBlock TextWrapping="Wrap" Foreground="#5d6673" FontSize="11" Margin="0,8,0,0"
+                     Text="El firmware imprime color ANSI: se limpia antes de parsear. El puerto se abre con DTR y RTS en bajo, así que conectar no reinicia la placa." />
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- Status bar -->
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+      <TextBlock Text="{Binding Status}" Foreground="#8b96a5" VerticalAlignment="Center" TextWrapping="Wrap" />
+      <TextBlock Grid.Column="1" Text="{Binding CodeCountText}" Foreground="#8b96a5" VerticalAlignment="Center" />
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+        <Button x:Name="CopyButton" Content="Copiar log" />
+        <Button x:Name="ClearButton" Content="Limpiar" />
+      </StackPanel>
+    </Grid>
+  </Grid>
+</Window>
