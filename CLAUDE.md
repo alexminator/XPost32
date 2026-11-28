@@ -120,6 +120,14 @@ resets the timestamp, `l` prints the last codes.
   one refresh, not two; they only need to draw, `push()` figures out what to send.
 - Measured per-frame transfer on the C3 with partial updates: 38 / 19 / 13 / 20 ms for
   the four logo frames instead of ~113 ms each, and boot dropped from 13.4 s to 12.0 s.
+- `printAppGuide()` draws a band title plus three centred steps in the blue area. It is
+  what the panel shows when the desktop monitor app is attached.
+- App detection: XboxPostcodeMonitor (`SerialService.ConnectAsync`) sends CTRL+C, then
+  `version`, `config`, `post` when the user clicks Connect. The `version` handler sets
+  `appGuideActive`, and entering the monitor then shows the guide instead of the animation;
+  the flag clears on the first POST code, so a later `post` gets the logo back. Do not draw
+  the guide in the `version` handler: the app reads the `config` reply only 100 ms later and
+  a panel redraw there can make it time out.
 - Boot sequence (`printFwVersion` + `printCredits` in `main.cpp`): FW banner → "XPost32"
   alone in blue → "Presented by" in the band with "Alexminator" sliding in from the right
   → "a clone of" / "Pico Durango Post" → idle logo animation. Dwell times are

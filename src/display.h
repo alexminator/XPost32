@@ -124,6 +124,11 @@ public:
     // Band label plus one line centred in the blue area, used for the clone
     // notice. The line drops to the narrow font when it would not fit.
     void printBootLines(const char *bandText, const char *text, int durationMs = 2500);
+    // Band label plus three steps in the blue area, shown while the desktop
+    // monitor app is attached and the console has not sent a code yet. It
+    // replaces the idle logo so the panel says what is still missing.
+    void printAppGuide(const char *bandText, const char *line1, const char *line2,
+                       const char *line3, int durationMs = 0);
     // Compositing for the idle animation: drawXbm() places one XBM bitmap
     // (1 = pixel on) without sending it, flush() pushes the frame out. Without
     // the split every animation frame would cost two full panel refreshes.

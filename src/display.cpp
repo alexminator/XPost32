@@ -298,6 +298,9 @@ void Display::printMessage(const char* header, const char *text, int durationMs)
 // centred in the blue area below it.
 static constexpr int16_t BAND_BASELINE = 12;
 static constexpr int16_t BOOT_TITLE_BASELINE = 46;
+// Baselines of the three-step guide that fills the blue area: they sit 12 px
+// apart so the 6x10 font keeps a visible blank row between lines.
+static constexpr int16_t GUIDE_LINE_BASELINES[3] = {30, 42, 54};
 
 // Author slide: pixels per step, and the pause before it starts so the band
 // label can be read before the name arrives.
@@ -421,6 +424,43 @@ void Display::printBootLines(const char *bandText, const char *text, int duratio
         display->setFont(FONT_TINY);
     }
     printCenteredH(text, (YELLOW_BAND_ROWS + display->getDisplayHeight()) / 2 + 4);
+    push();
+
+    if (durationMs > 0) {
+        delay(durationMs);
+        clear();
+    }
+
+    setRotation(prevRotation);
+}
+
+void Display::printAppGuide(const char *bandText, const char *line1, const char *line2,
+                            const char *line3, int durationMs) {
+    if (!initialized) {
+        return;
+    }
+
+    DisplayRotation prevRotation = currentRotation;
+
+    clear();
+    setRotation(DISPLAY_LANDSCAPE);
+
+    display->setFont(FONT_SMALL);
+    printCenteredH(bandText, BAND_BASELINE);
+
+    // One font for the whole step list: dropping only the line that overflows
+    // would make the list look uneven.
+    const char *lines[3] = {line1, line2, line3};
+    for (uint8_t i = 0; i < 3; i++) {
+        if (display->getStrWidth(lines[i]) > display->getDisplayWidth()) {
+            display->setFont(FONT_TINY);
+            break;
+        }
+    }
+    for (uint8_t i = 0; i < 3; i++) {
+        printCenteredH(lines[i], GUIDE_LINE_BASELINES[i]);
+    }
+
     push();
 
     if (durationMs > 0) {

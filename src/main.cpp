@@ -154,6 +154,20 @@ constexpr uint16_t ANTI_BURN_IN_DELAY_MS = 120000;
 constexpr uint16_t ANTI_BURN_IN_STEP_MS = 60000;
 constexpr int8_t BURN_IN_OFFSETS[4][2] = {{0, 0}, {2, 2}, {0, 4}, {-2, 2}};
 uint8_t burnInPhase = 0;
+
+// The desktop monitor app identifies itself right after opening the port: it
+// sends CTRL+C, then "version", "config" and finally "post"
+// (XboxPostcodeMonitor, SerialService.ConnectAsync). That version request is the
+// earliest sign a monitor is attached and the console is about to be woken up,
+// so the idle logo steps aside for the steps the operator still has to follow.
+bool appGuideActive = false;
+
+void showAppGuide() {
+    runtimeState.display()->printAppGuide("APP CONECTADA",
+                                          "1 Elige la consola",
+                                          "2 Enciende la Xbox",
+                                          "3 Mira los codigos");
+}
 // Bitmap currently on the panel (nullptr = blank), so frames that share an
 // image cost no refresh at all.
 const uint8_t *postAnimShown = nullptr;
@@ -541,7 +555,13 @@ void loop() {
                 runtimeState.clearPostCodeQueue();
                 runtimeState.resetTimestamp();
                 runtimeState.display()->clear();
-                startPostAnim();
+                if (appGuideActive) {
+                    // A monitor app is attached: keep its guide up rather than
+                    // replaying the logo it just replaced.
+                    showAppGuide();
+                } else {
+                    startPostAnim();
+                }
                 Serial.println("Entering POST monitoring mode. Press CTRL+C to exit.");
             }
 
@@ -552,6 +572,9 @@ void loop() {
                     // animation gives the panel back to the codes.
                     postAnimRunning = false;
                     postAnimHolding = false;
+                    // The console is talking, so the "connect the app" steps are
+                    // done: a later 'post' should get the logo back.
+                    appGuideActive = false;
                     printCode(currentSegData.code, currentSegData.flavor, currentSegData.timestamp);
                 }
             }
@@ -616,6 +639,11 @@ void loop() {
             break;
         case STATE_PRINT_VERSION:
             printFwVersion();
+            // See appGuideActive: the app only ever asks for the version as part
+            // of its connect sequence. The guide is drawn later, when the
+            // "post" that follows reaches the monitor: redrawing the panel here
+            // would delay the "config" reply the app reads 100 ms later.
+            appGuideActive = true;
             runtimeState.setCurrentState(STATE_RETURN_TO_REPL);
             break;
         case STATE_PRINT_HELP:
