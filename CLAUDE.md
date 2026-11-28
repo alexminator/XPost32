@@ -126,16 +126,27 @@ resets the timestamp, `l` prints the last codes.
   `version`, `config`, `post` when the user clicks Connect. The `version` handler sets
   `appGuideActive` and is serial-only (drawing there delays the `config` reply the app reads
   100 ms later, and the panel redraw used to flash the FW banner over the screen the guide
-  needs). The flag clears on the first POST code and on any CTRL+C. **Not** on
+  needs). The REPL also echoes `">> "` on CTRL+C itself, not only after a command line:
+  that is the first thing the app reads. The flag clears on the first POST code and on any
+  CTRL+C. **Not** on
   `STATE_RETURN_TO_REPL`: `version` sets it and the state machine passes through that case on
   the way to `post`, so clearing it there made the guide never appear (the panel flashed the
   FW banner and then replayed the logo animation instead). Steps start from an open port -
   the console model is chosen in the app *before* Connect.
 - Boot screens are interruptible: `Display::setBootWaitHook()` pre-empts the waits behind
   `printFwBanner`/`printBootTitle`/`printBootAuthor`/`printBootLines`, and `setup()` hands the
-  port to the REPL as soon as a byte arrives. Without it a monitor app that connects mid-boot
-  waited the whole ~10 s sequence and reported a connect error (measured: reply to `version`
-  1.06 s into the boot instead).
+  port to the REPL as soon as a byte arrives. The hook has to fire in **well under a
+  millisecond** to be usable: `SerialService.GoToREPL()` in XboxPostcodeMonitor reads whatever
+  is already in the buffer (`ReadUntilEnd()` does not wait), tries twice and gives up, so a
+  reply that needs a few milliseconds already loses the race. That is why the hook is
+  checked per I2C byte in `slowSwI2CByte()` (aborting the frame with a STOP, ~40 us, and
+  invalidating `panelShadow`) as well as in the 1 ms `waitMs()` and between author-slide
+  frames; a blocking 128x64 refresh alone takes ~110 ms. `setup()` prints the boot
+  diagnostics *before* the `">> "` handoff prompt, and skips them when the boot was
+  interrupted, because the app decides success with `buf.EndsWith(">> ")` - any line after
+  the prompt makes that check fail. Measured with a replication of the app's (non-waiting)
+  handshake: connect succeeds on its first attempt at +0.5 s, +2 s, +4 s, +7 s and +9.5 s
+  into the boot.
 - Disconnect is **not** detectable on the ESP32-C3: the USB-Serial-JTAG offers SOF, BUS_RESET
   and DTR/RTS *change* interrupts only (no readable DTR level, and `HWCDC::isConnected()` is
   SOF-based, so it stays true once the host closes the port). A host closing the COM port is
@@ -150,11 +161,13 @@ resets the timestamp, `l` prints the last codes.
   bound left a pixel of the final "r" on the panel for the whole pause). The burn-in redraw
   re-draws the marquee at its current offset.
 - Connect/disconnect resets are **not** a firmware bug: the USB-Serial-JTAG decodes DTR/RTS
-  like esptool's auto-reset, so a serial app that asserts them reboots the chip into the
-  ROM bootloader (`rst:0x15 (USB_UART_CHIP_RESET)`, `boot:0x7 (DOWNLOAD)`, measured). The
-  ESP32-C3 has no `USB_UART_CHIP_RST_DIS` bit (the field does not exist in its register
-  struct, unlike C6+), so the host app must leave both lines alone (`DtrEnable = false`,
-  `RtsEnable = false`) to keep a session alive.
+  like esptool's auto-reset, so a serial app that asserts them reboots the chip
+  (`rst:0x15 (USB_UART_CHIP_RESET)`, normal SPI boot or the ROM downloader depending on the
+  DTR level at the edge, measured). The drop happens when the app closes the port, which is
+  why Disconnect restarts the board; it is silicon behaviour, so it cannot be disabled from
+  the sketch (no `USB_UART_CHIP_RST_DIS` on the C3). What the firmware can do - and now does
+  - is answer the app during that reboot: reconnect right after Disconnect succeeds while
+  the boot screens are still running (verified).
 - Boot sequence (`printFwVersion` + `printCredits` in `main.cpp`): FW banner → "XPost32"
   alone in blue → "Presented by" in the band with "Alexminator" sliding in from the right
   → "a clone of" / "Pico Durango Post" → idle logo animation. Dwell times are

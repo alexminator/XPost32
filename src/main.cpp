@@ -442,9 +442,12 @@ void handleRepl() {
     char c = Serial.read();
 
     // The monitor app starts every connect with CTRL+C, so that is where a new
-    // session begins: the previous session's guide no longer applies.
+    // session begins: the previous session's guide no longer applies. It also
+    // reads the port without waiting for an answer, so the prompt is printed
+    // right here instead of only after the next command line.
     if (c == CTRL_C) {
         appGuideActive = false;
+        Serial.print(">> ");
         return;
     }
 
@@ -631,16 +634,24 @@ void setup() {
     printFwVersion(true);
     printCredits();
     runtimeState.display()->setBootWaitHook(nullptr);
+
     if (bootInterrupted) {
         // Hand the port over now: loop() answers the buffered connect sequence
-        // (CTRL+C, version, config, post) instead of the app timing out.
+        // (CTRL+C, version, config, post) instead of the app timing out. Nothing
+        // is printed before the prompt - the monitor app reads the port once,
+        // without waiting, and treats the last bytes it got as the prompt, so
+        // every extra line ahead of ">> " is a chance to lose that race.
         runtimeState.setCurrentState(STATE_REPL);
         Serial.print(">> ");
-    }
+    } else {
+        // Boot diagnostics only when no host is listening: printing them after
+        // the handoff prompt would make the app's reply read end in the wrong
+        // place.
 #if DISPLAY_USES_SW_I2C
-    Serial.printf("Display bus ACK failures: %lu\r\n", (unsigned long)displaySwI2cNackCount());
+        Serial.printf("Display bus ACK failures: %lu\r\n", (unsigned long)displaySwI2cNackCount());
 #endif
-    Serial.println("POST Reader I2C");
+        Serial.println("POST Reader I2C");
+    }
 }
 
 void loop() {

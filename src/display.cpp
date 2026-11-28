@@ -14,18 +14,26 @@ namespace {
 // early, so a monitor app does not have to sit through the whole boot.
 bool (*bootWaitHook)() = nullptr;
 
+// True when a host is already talking on the port. Goes through the hook so the
+// pre-emption flag is set by the same code the waits use.
+bool bootInterruptedNow() {
+    return bootWaitHook != nullptr && bootWaitHook();
+}
+
 void waitMs(uint16_t ms) {
     if (bootWaitHook == nullptr) {
         delay(ms);
         return;
     }
 
+    // 1 ms steps: the monitor app reads the port without waiting for a reply, so
+    // a boot wait that only looks every few milliseconds still loses the race.
     const uint32_t start = millis();
     while ((uint32_t)(millis() - start) < ms) {
         if (bootWaitHook()) {
             return;
         }
-        delay(5);
+        delay(1);
     }
 }
 } // namespace
@@ -161,6 +169,22 @@ bool probeWithRetries(uint8_t sdaPin, uint8_t sclPin, uint8_t i2cAddress) {
 // looks like. Counted so the boot log can tell both cases apart.
 uint32_t swI2cNackCount = 0;
 
+// STOP: SDA rises while SCL is high.
+void bbStop(uint8_t sdaPin, uint8_t sclPin) {
+    bbWrite(sdaPin, false);
+    bbDelay();
+    bbWrite(sclPin, true);
+    bbDelay();
+    bbWrite(sdaPin, true);
+    bbDelay();
+}
+
+// A boot screen that is being drawn when the host starts talking has to be
+// dropped, not finished: one 128x64 refresh takes ~110 ms here, which is already
+// far longer than the window the monitor app waits for a REPL prompt. Set when a
+// transfer was abandoned so push() stops trusting the panel contents.
+bool transferAborted = false;
+
 // Replacement for u8g2's own software-I2C procedure. u8x8_byte_sw_i2c takes its
 // speed from the panel table: the SSD1306 128x64 entry asks for 400 kHz, which
 // the Arduino HAL turns into a 2 us half period. On the jumper wires where the
@@ -180,6 +204,7 @@ uint8_t slowSwI2CByte(u8x8_t *u8x8, uint8_t msg, uint8_t arg_int, void *arg_ptr)
             break;
 
         case U8X8_MSG_BYTE_START_TRANSFER:
+            transferAborted = false;
             // START: SDA falls while SCL is high.
             bbWrite(sdaPin, true);
             bbWrite(sclPin, true);
@@ -196,6 +221,13 @@ uint8_t slowSwI2CByte(u8x8_t *u8x8, uint8_t msg, uint8_t arg_int, void *arg_ptr)
         case U8X8_MSG_BYTE_SEND: {
             const uint8_t *data = (const uint8_t *)arg_ptr;
             while (arg_int > 0) {
+                if (bootInterruptedNow()) {
+                    // Abandon the frame between two bytes (~40 us), leave the bus
+                    // idle with a STOP and let the boot code hand the port over.
+                    bbStop(sdaPin, sclPin);
+                    transferAborted = true;
+                    return 0;
+                }
                 if (!bbWriteByte(sdaPin, sclPin, *data)) {
                     swI2cNackCount++;
                 }
@@ -206,13 +238,7 @@ uint8_t slowSwI2CByte(u8x8_t *u8x8, uint8_t msg, uint8_t arg_int, void *arg_ptr)
         }
 
         case U8X8_MSG_BYTE_END_TRANSFER:
-            // STOP: SDA rises while SCL is high.
-            bbWrite(sdaPin, false);
-            bbDelay();
-            bbWrite(sclPin, true);
-            bbDelay();
-            bbWrite(sdaPin, true);
-            bbDelay();
+            bbStop(sdaPin, sclPin);
             break;
 
         case U8X8_MSG_BYTE_SET_DC:
@@ -418,9 +444,17 @@ void Display::printBootAuthor(const char *bandText, const char *author, int dura
     drawBootAuthorFrame(bandText, author, width);
     waitMs(AUTHOR_LEAD_IN_MS);
 
-    for (int16_t x = width - AUTHOR_SLIDE_STEP; x > targetX; x -= AUTHOR_SLIDE_STEP) {
+    // Every frame is a display refresh, so a slide that keeps going after the
+    // interrupt would delay the REPL answer by hundreds of milliseconds.
+    bool interrupted = bootInterruptedNow();
+    for (int16_t x = width - AUTHOR_SLIDE_STEP; !interrupted && x > targetX; x -= AUTHOR_SLIDE_STEP) {
         drawBootAuthorFrame(bandText, author, x);
         waitMs(AUTHOR_SLIDE_STEP_MS);
+        interrupted = bootInterruptedNow();
+    }
+    if (interrupted) {
+        setRotation(prevRotation);
+        return;
     }
     drawBootAuthorFrame(bandText, author, targetX);
 
@@ -539,6 +573,14 @@ void Display::push() {
         return;
     }
 
+    // Nothing more may be drawn once the host starts talking: boot screens give
+    // up the panel immediately, and the boot animation (which finishes a frame
+    // per refresh) stops sending right away.
+    if (bootInterruptedNow()) {
+        panelShadowValid = false;
+        return;
+    }
+
     u8g2_t *u8g2Ptr = display->getU8g2();
     // u8g2's full framebuffer is page-major: one byte per column, one page per
     // 8 pixel rows (byte bit 0 = top row of the page), 128 bytes per page here.
@@ -590,6 +632,15 @@ void Display::push() {
         const uint8_t tw = (uint8_t)((last / 8) - tx + 1);
         u8g2_UpdateDisplayArea(u8g2Ptr, tx, page, tw, 1);
     }
+
+    // A transfer dropped mid-frame (see slowSwI2CByte) leaves the panel showing
+    // something else than the shadow copy, so the next push sends everything.
+#if DISPLAY_USES_SW_I2C
+    if (transferAborted) {
+        panelShadowValid = false;
+        return;
+    }
+#endif
 
     memcpy(panelShadow, buffer, bufferBytes);
 }
