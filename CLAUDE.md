@@ -125,9 +125,19 @@ resets the timestamp, `l` prints the last codes.
 - App detection: XboxPostcodeMonitor (`SerialService.ConnectAsync`) sends CTRL+C, then
   `version`, `config`, `post` when the user clicks Connect. The `version` handler sets
   `appGuideActive`, and entering the monitor then shows the guide instead of the animation;
-  the flag clears on the first POST code, so a later `post` gets the logo back. Do not draw
-  the guide in the `version` handler: the app reads the `config` reply only 100 ms later and
-  a panel redraw there can make it time out.
+  the flag clears on the first POST code and on any CTRL+C (the guide belongs to the session
+  that asked for the version), so a later `post` gets the logo back. Do not draw the guide
+  in the `version` handler: the app reads the `config` reply only 100 ms later and a panel
+  redraw there can make it time out. The guides steps start from an open port - the console
+  model is chosen in the app *before* Connect.
+- Disconnect is **not** detectable on the ESP32-C3: the USB-Serial-JTAG offers SOF, BUS_RESET
+  and DTR/RTS *change* interrupts only (no readable DTR level, and `HWCDC::isConnected()` is
+  SOF-based, so it stays true once the host closes the port). A host closing the COM port is
+  therefore invisible to the firmware; making it work needs the app to send a goodbye command
+  (or an ESP32-S3 build, whose `USBCDC` does expose `dtr()`).
+- While the logo is held and no code arrives, `serviceIdleHint()` writes `ELEGI XBOX Y
+  CONECTA` into the yellow band after `IDLE_HINT_MS` (45 s) through `printBandHint()`; the
+  band is free because the art inks y 20..56. The burn-in redraw puts the hint back.
 - Boot sequence (`printFwVersion` + `printCredits` in `main.cpp`): FW banner → "XPost32"
   alone in blue → "Presented by" in the band with "Alexminator" sliding in from the right
   → "a clone of" / "Pico Durango Post" → idle logo animation. Dwell times are

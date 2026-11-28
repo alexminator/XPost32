@@ -162,11 +162,33 @@ uint8_t burnInPhase = 0;
 // so the idle logo steps aside for the steps the operator still has to follow.
 bool appGuideActive = false;
 
+// The console model is picked in the app before pressing Connect, so the steps
+// start from an open port: power the console and read the codes.
 void showAppGuide() {
     runtimeState.display()->printAppGuide("APP CONECTADA",
-                                          "1 Elige la consola",
-                                          "2 Enciende la Xbox",
-                                          "3 Mira los codigos");
+                                          "1 Enciende la Xbox",
+                                          "2 Reinicia la consola",
+                                          "3 Mira la app");
+}
+
+// The idle logo alone does not explain why no codes arrive, so after a while the
+// band starts pointing at the app. Fits the band at 20 chars in the 6x10 font.
+constexpr uint16_t IDLE_HINT_MS = 45000;
+constexpr const char *IDLE_HINT_TEXT = "ELEGI XBOX Y CONECTA";
+
+bool idleHintActive = false;
+uint32_t idleHintAtMs = 0;
+
+void serviceIdleHint() {
+    if (idleHintActive || !postAnimHolding) {
+        return;
+    }
+    if ((int32_t)(millis() - idleHintAtMs) < 0) {
+        return;
+    }
+
+    idleHintActive = true;
+    runtimeState.display()->printBandHint(IDLE_HINT_TEXT);
 }
 // Bitmap currently on the panel (nullptr = blank), so frames that share an
 // image cost no refresh at all.
@@ -175,6 +197,7 @@ const uint8_t *postAnimShown = nullptr;
 void startPostAnim() {
     postAnimRunning = true;
     postAnimHolding = false;
+    idleHintActive = false;
     burnInPhase = 0;
     postAnimFrame = 0;
     postAnimNextMs = millis();
@@ -204,6 +227,10 @@ void serviceBurnInShift() {
                          POST_ANIM_WIDTH, frame.rows, frame.data);
     }
     display->flush();
+    if (idleHintActive) {
+        // The redraw above cleared the band, so put the reminder back.
+        display->printBandHint(IDLE_HINT_TEXT);
+    }
     postAnimShown = nullptr;
     postAnimNextMs = now + ANTI_BURN_IN_STEP_MS;
 }
@@ -243,6 +270,7 @@ void servicePostAnim() {
         // code clears it, and from here on it is only nudged to spare the panel.
         postAnimRunning = false;
         postAnimHolding = true;
+        idleHintAtMs = now + IDLE_HINT_MS;
         postAnimNextMs = now + ANTI_BURN_IN_DELAY_MS;
         return;
     }
@@ -536,6 +564,10 @@ void loop() {
         case STATE_RETURN_TO_REPL:
             postAnimRunning = false;
             postAnimHolding = false;
+            // The guide belongs to the session that asked for the version: a
+            // fresh Ctrl+C (the app's own connect sequence starts with one)
+            // drops it, so a later 'post' from any terminal gets the logo back.
+            appGuideActive = false;
             if (postMonitorRunning) {
                 postMonitorRunning = false;
             }
@@ -581,6 +613,7 @@ void loop() {
 
             servicePostAnim();
             serviceBurnInShift();
+            serviceIdleHint();
 
             // Losing codes silently makes a diagnostic tool lie, so surface it.
             uint16_t dropped = runtimeState.takeDroppedCodeCount();

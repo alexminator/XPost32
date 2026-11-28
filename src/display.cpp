@@ -471,6 +471,18 @@ void Display::printAppGuide(const char *bandText, const char *line1, const char 
     setRotation(prevRotation);
 }
 
+void Display::printBandHint(const char *text) {
+    if (!initialized) {
+        return;
+    }
+
+    display->setFont(FONT_SMALL);
+    printCenteredH(text, BAND_BASELINE);
+    // Only the band rows differ from what the panel shows, so push() sends one
+    // 16-row strip instead of the whole frame.
+    push();
+}
+
 void Display::drawXbm(int16_t x, int16_t y, uint8_t width, uint8_t height, const uint8_t *bitmap) {
     if (!initialized) {
         return;
