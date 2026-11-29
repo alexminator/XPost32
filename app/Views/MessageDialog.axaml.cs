@@ -70,7 +70,15 @@ public partial class MessageDialog : Window
         {
             dialog.LinkButton.Content = linkText;
             dialog.LinkButton.IsVisible = true;
-            dialog.LinkButton.Click += (_, _) => dialog.OpenLink();
+            // One accent button per dialog: the download is the action worth
+            // looking at, OK is just the way out.
+            dialog.OkButton.Classes.Remove("primary");
+            dialog.LinkButton.Click += (_, _) =>
+            {
+                dialog.OpenLink();
+                dialog._accepted = true;
+                dialog.Close();
+            };
         }
 
         if (owner is not null)

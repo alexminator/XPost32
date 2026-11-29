@@ -13,17 +13,23 @@
 
   <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="16" RowSpacing="12">
 
-    <!-- Title -->
-    <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-      <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-        <TextBlock Text="{Binding Texts.AppTitle}" FontSize="20" FontWeight="Bold"
-                   Foreground="{DynamicResource AppTextBrush}" />
-        <TextBlock Text="{Binding Texts.Subtitle}" Classes="muted" VerticalAlignment="Center" />
-      </StackPanel>
-      <TextBlock Grid.Column="1" Text="{Binding Status}" Classes="muted"
-                 VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="420"
-                 TextAlignment="Right" />
-    </Grid>
+    <!-- Brand banner. The logo slots in left of the title once app/Assets holds it. -->
+    <Border Grid.Row="0" Classes="banner">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+        <StackPanel Spacing="2" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="{Binding Texts.AppTitle}" Classes="bannerTitle" />
+            <Border Classes="badge" VerticalAlignment="Center">
+              <TextBlock Text="{Binding AppVersion}" />
+            </Border>
+          </StackPanel>
+          <TextBlock Text="{Binding Texts.Subtitle}" Classes="bannerSubtitle" />
+        </StackPanel>
+        <TextBlock Grid.Column="1" Text="{Binding Status}" Classes="bannerSubtitle"
+                   VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="420"
+                   TextAlignment="Right" />
+      </Grid>
+    </Border>
 
     <!-- Controls -->
     <Border Grid.Row="1" Classes="panel">

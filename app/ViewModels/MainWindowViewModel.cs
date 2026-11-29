@@ -254,16 +254,19 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
         await RefreshCatalogueAsync(interactive: true, updateIfAvailable: true);
 
-        if (_configuration.Config.CheckForAppUpdates &&
-            await _updates.IsAppUpdateAvailableAsync(AppVersion))
+        if (_configuration.Config.CheckForAppUpdates)
         {
-            await MessageDialog.ShowLinkAsync(
-                owner,
-                Texts.Warning,
-                Texts.NewAppRelease,
-                Texts.Ok,
-                Texts.OpenReleasePage,
-                UpdateChecker.AppReleasesUrl);
+            var update = await _updates.GetAppUpdateAsync(AppVersion);
+            if (update is not null)
+            {
+                await MessageDialog.ShowLinkAsync(
+                    owner,
+                    Texts.Warning,
+                    $"{Texts.NewAppRelease}\n\n{Texts.InstalledVersion}: v{AppVersion}\n{Texts.LatestVersion}: v{update.Version}",
+                    Texts.Ok,
+                    $"{Texts.Download} v{update.Version}",
+                    update.Url);
+            }
         }
     }
 
@@ -375,15 +378,16 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             return;
         }
 
-        if (await _updates.IsFirmwareUpdateAvailableAsync(_monitor.FirmwareVersion))
+        var update = await _updates.GetFirmwareUpdateAsync(_monitor.FirmwareVersion);
+        if (update is not null)
         {
             await MessageDialog.ShowLinkAsync(
                 _owner,
                 Texts.Warning,
-                Texts.NewFirmwareRelease,
+                $"{Texts.NewFirmwareRelease}\n\n{Texts.InstalledVersion}: {_monitor.FirmwareVersion}\n{Texts.LatestVersion}: v{update.Version}",
                 Texts.Ok,
-                Texts.OpenReleasePage,
-                UpdateChecker.FirmwareReleasesUrl);
+                $"{Texts.Download} v{update.Version}",
+                update.Url);
         }
     }
 

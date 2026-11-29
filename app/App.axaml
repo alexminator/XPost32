@@ -7,45 +7,59 @@
     <ResourceDictionary>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Default">
-          <SolidColorBrush x:Key="AppBackgroundBrush">#0f1216</SolidColorBrush>
-          <SolidColorBrush x:Key="AppPanelBrush">#181d24</SolidColorBrush>
-          <SolidColorBrush x:Key="AppPanelAltBrush">#12161c</SolidColorBrush>
-          <SolidColorBrush x:Key="AppBorderBrush">#26303c</SolidColorBrush>
-          <SolidColorBrush x:Key="AppTextBrush">#e6edf3</SolidColorBrush>
-          <SolidColorBrush x:Key="AppMutedBrush">#8b96a5</SolidColorBrush>
-          <SolidColorBrush x:Key="AppCodeBrush">#67d8ff</SolidColorBrush>
+          <SolidColorBrush x:Key="AppBackgroundBrush">#0c120d</SolidColorBrush>
+          <SolidColorBrush x:Key="AppPanelBrush">#141c16</SolidColorBrush>
+          <SolidColorBrush x:Key="AppPanelAltBrush">#0f1711</SolidColorBrush>
+          <SolidColorBrush x:Key="AppBorderBrush">#25362a</SolidColorBrush>
+          <SolidColorBrush x:Key="AppTextBrush">#e7f1e9</SolidColorBrush>
+          <SolidColorBrush x:Key="AppMutedBrush">#8fa596</SolidColorBrush>
+          <SolidColorBrush x:Key="AppCodeBrush">#9bf00b</SolidColorBrush>
           <SolidColorBrush x:Key="AppFlavorBrush">#f0b429</SolidColorBrush>
-          <SolidColorBrush x:Key="SeverityInfoBrush">#e6edf3</SolidColorBrush>
+          <SolidColorBrush x:Key="AppAccentBrush">#107c10</SolidColorBrush>
+          <SolidColorBrush x:Key="AppAccentHoverBrush">#159215</SolidColorBrush>
+          <SolidColorBrush x:Key="AppAccentTextBrush">#6fdd6f</SolidColorBrush>
+          <SolidColorBrush x:Key="AppAccentSoftBrush">#1d3a22</SolidColorBrush>
+          <SolidColorBrush x:Key="SeverityInfoBrush">#e7f1e9</SolidColorBrush>
           <SolidColorBrush x:Key="SeverityWarningBrush">#FFA500</SolidColorBrush>
           <SolidColorBrush x:Key="SeverityErrorBrush">#FF6B6B</SolidColorBrush>
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Dark">
-          <SolidColorBrush x:Key="AppBackgroundBrush">#0f1216</SolidColorBrush>
-          <SolidColorBrush x:Key="AppPanelBrush">#181d24</SolidColorBrush>
-          <SolidColorBrush x:Key="AppPanelAltBrush">#12161c</SolidColorBrush>
-          <SolidColorBrush x:Key="AppBorderBrush">#26303c</SolidColorBrush>
-          <SolidColorBrush x:Key="AppTextBrush">#e6edf3</SolidColorBrush>
-          <SolidColorBrush x:Key="AppMutedBrush">#8b96a5</SolidColorBrush>
-          <SolidColorBrush x:Key="AppCodeBrush">#67d8ff</SolidColorBrush>
+          <SolidColorBrush x:Key="AppBackgroundBrush">#0c120d</SolidColorBrush>
+          <SolidColorBrush x:Key="AppPanelBrush">#141c16</SolidColorBrush>
+          <SolidColorBrush x:Key="AppPanelAltBrush">#0f1711</SolidColorBrush>
+          <SolidColorBrush x:Key="AppBorderBrush">#25362a</SolidColorBrush>
+          <SolidColorBrush x:Key="AppTextBrush">#e7f1e9</SolidColorBrush>
+          <SolidColorBrush x:Key="AppMutedBrush">#8fa596</SolidColorBrush>
+          <SolidColorBrush x:Key="AppCodeBrush">#9bf00b</SolidColorBrush>
           <SolidColorBrush x:Key="AppFlavorBrush">#f0b429</SolidColorBrush>
-          <SolidColorBrush x:Key="SeverityInfoBrush">#e6edf3</SolidColorBrush>
+          <SolidColorBrush x:Key="AppAccentBrush">#107c10</SolidColorBrush>
+          <SolidColorBrush x:Key="AppAccentHoverBrush">#159215</SolidColorBrush>
+          <SolidColorBrush x:Key="AppAccentTextBrush">#6fdd6f</SolidColorBrush>
+          <SolidColorBrush x:Key="AppAccentSoftBrush">#1d3a22</SolidColorBrush>
+          <SolidColorBrush x:Key="SeverityInfoBrush">#e7f1e9</SolidColorBrush>
           <SolidColorBrush x:Key="SeverityWarningBrush">#FFA500</SolidColorBrush>
           <SolidColorBrush x:Key="SeverityErrorBrush">#FF6B6B</SolidColorBrush>
         </ResourceDictionary>
 
+        <!-- Light theme stays green-tinted instead of white: a plain white panel next
+             to the Xbox-green banner looks like two different apps. -->
         <ResourceDictionary x:Key="Light">
-          <SolidColorBrush x:Key="AppBackgroundBrush">#f6f8fa</SolidColorBrush>
-          <SolidColorBrush x:Key="AppPanelBrush">#ffffff</SolidColorBrush>
-          <SolidColorBrush x:Key="AppPanelAltBrush">#f1f4f8</SolidColorBrush>
-          <SolidColorBrush x:Key="AppBorderBrush">#d0d7de</SolidColorBrush>
-          <SolidColorBrush x:Key="AppTextBrush">#1f2328</SolidColorBrush>
-          <SolidColorBrush x:Key="AppMutedBrush">#5d6673</SolidColorBrush>
-          <SolidColorBrush x:Key="AppCodeBrush">#0550ae</SolidColorBrush>
-          <SolidColorBrush x:Key="AppFlavorBrush">#9a6700</SolidColorBrush>
-          <SolidColorBrush x:Key="SeverityInfoBrush">#1f2328</SolidColorBrush>
-          <SolidColorBrush x:Key="SeverityWarningBrush">#B45F04</SolidColorBrush>
-          <SolidColorBrush x:Key="SeverityErrorBrush">#D32F2F</SolidColorBrush>
+          <SolidColorBrush x:Key="AppBackgroundBrush">#edf4ed</SolidColorBrush>
+          <SolidColorBrush x:Key="AppPanelBrush">#fafdf9</SolidColorBrush>
+          <SolidColorBrush x:Key="AppPanelAltBrush">#e4eee3</SolidColorBrush>
+          <SolidColorBrush x:Key="AppBorderBrush">#c6d8c4</SolidColorBrush>
+          <SolidColorBrush x:Key="AppTextBrush">#16231a</SolidColorBrush>
+          <SolidColorBrush x:Key="AppMutedBrush">#5b6d5e</SolidColorBrush>
+          <SolidColorBrush x:Key="AppCodeBrush">#0b6b0b</SolidColorBrush>
+          <SolidColorBrush x:Key="AppFlavorBrush">#8a5200</SolidColorBrush>
+          <SolidColorBrush x:Key="AppAccentBrush">#107c10</SolidColorBrush>
+          <SolidColorBrush x:Key="AppAccentHoverBrush">#0c650c</SolidColorBrush>
+          <SolidColorBrush x:Key="AppAccentTextBrush">#0b6b0b</SolidColorBrush>
+          <SolidColorBrush x:Key="AppAccentSoftBrush">#dcedd9</SolidColorBrush>
+          <SolidColorBrush x:Key="SeverityInfoBrush">#16231a</SolidColorBrush>
+          <SolidColorBrush x:Key="SeverityWarningBrush">#8a5200</SolidColorBrush>
+          <SolidColorBrush x:Key="SeverityErrorBrush">#b3261e</SolidColorBrush>
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
@@ -67,14 +81,62 @@
       <Setter Property="Padding" Value="12" />
     </Style>
 
+    <!-- Header band: Xbox green in both themes, so the brand reads the same
+         whichever variant the user picked. -->
+    <Style Selector="Border.banner">
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="18,14" />
+      <Setter Property="Background">
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+          <GradientStop Color="#107c10" Offset="0" />
+          <GradientStop Color="#0a4d0a" Offset="1" />
+        </LinearGradientBrush>
+      </Setter>
+    </Style>
+
+    <Style Selector="TextBlock.bannerTitle">
+      <Setter Property="FontSize" Value="22" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+
+    <Style Selector="TextBlock.bannerSubtitle">
+      <Setter Property="Foreground" Value="#d7f0d7" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+
+    <Style Selector="Border.badge">
+      <Setter Property="Background" Value="#1c3d1c" />
+      <Setter Property="BorderBrush" Value="#3f7a3f" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="9,3" />
+    </Style>
+
+    <Style Selector="Border.badge TextBlock">
+      <Setter Property="Foreground" Value="#c8f0c8" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+
     <Style Selector="Button">
       <Setter Property="CornerRadius" Value="6" />
       <Setter Property="Padding" Value="12,5" />
     </Style>
 
     <Style Selector="Button.primary">
-      <Setter Property="Background" Value="{DynamicResource SystemAccentColor}" />
+      <Setter Property="Background" Value="{DynamicResource AppAccentBrush}" />
       <Setter Property="Foreground" Value="White" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AppAccentHoverBrush}" />
+      <Setter Property="TextElement.Foreground" Value="White" />
+    </Style>
+
+    <Style Selector="Button.primary:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AppAccentHoverBrush}" />
+      <Setter Property="TextElement.Foreground" Value="White" />
     </Style>
 
     <Style Selector="Button.pill">
@@ -86,7 +148,7 @@
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="Padding" Value="0" />
-      <Setter Property="Foreground" Value="{DynamicResource SystemAccentColor}" />
+      <Setter Property="Foreground" Value="{DynamicResource AppAccentTextBrush}" />
       <Setter Property="Cursor" Value="Hand" />
     </Style>
 
@@ -143,7 +205,7 @@
     </Style>
 
     <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource AppPanelAltBrush}" />
+      <Setter Property="Background" Value="{DynamicResource AppAccentSoftBrush}" />
     </Style>
   </Application.Styles>
 </Application>
