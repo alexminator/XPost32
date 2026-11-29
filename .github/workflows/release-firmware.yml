@@ -39,6 +39,17 @@ jobs:
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      - name: Find the previous release of this series
+        id: previous
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # Compare against the previous *firmware* tag only, so app commits never
+          # appear in a firmware changelog.
+          git fetch --tags --force --quiet
+          PREV=$(git tag --list 'v[0-9]*' --sort=-v:refname | grep -vx "v$VERSION" | head -1 || true)
+          echo "tag=$PREV" >> "$GITHUB_OUTPUT"
+
       - name: Install PlatformIO Core and esptool
         run: pip install --upgrade platformio esptool
 
@@ -98,6 +109,7 @@ jobs:
           # Generated from the commits since the previous firmware release, so the
           # changelog is derived from history instead of hand-written.
           generate_release_notes: true
+          previous_tag: ${{ steps.previous.outputs.tag }}
           files: |
             xpost32-firmware-*.zip
             dist/xpost32-firmware-*.bin
