@@ -3,6 +3,8 @@ name: PlatformIO CI
 on:
   push:
   pull_request:
+  # Re-run a release without moving the tag (dispatch with ref = the tag).
+  workflow_dispatch:
 
 permissions:
   contents: read
