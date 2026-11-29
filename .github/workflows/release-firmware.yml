@@ -1,7 +1,8 @@
 name: Release firmware
 
 # Firmware tags are plain v0.5.2; the app ships under its own app-v* tags, so
-# publishing one never rebuilds or republishes the other.
+# publishing one never rebuilds or republishes the other. Release notes are
+# generated from the commits since the previous firmware release.
 on:
   push:
     tags: ['v[0-9]*']
@@ -94,7 +95,9 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           tag_name: v${{ steps.version.outputs.version }}
           name: Firmware v${{ steps.version.outputs.version }}
-          generate_release_notes: false
+          # Generated from the commits since the previous firmware release, so the
+          # changelog is derived from history instead of hand-written.
+          generate_release_notes: true
           files: |
             xpost32-firmware-*.zip
             dist/xpost32-firmware-*.bin
