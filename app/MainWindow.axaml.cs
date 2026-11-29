@@ -1,72 +1,149 @@
 using System.Collections.Specialized;
+using System.Diagnostics;
 using Avalonia.Controls;
-using Avalonia.Markup.Xaml;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using XPost32Monitor.Localization;
+using XPost32Monitor.Services;
+using XPost32Monitor.Utils;
 using XPost32Monitor.ViewModels;
+using XPost32Monitor.Views;
 
 namespace XPost32Monitor;
 
 public partial class MainWindow : Window
 {
-    private readonly MainWindowViewModel _viewModel = new();
-    private readonly Button _connectButton;
-    private readonly Button _refreshButton;
-    private readonly Button _clearButton;
-    private readonly Button _copyButton;
-    private readonly ListBox _codeList;
+    private readonly MainWindowViewModel _viewModel;
+    private readonly AutoScrollTracker _autoScroll = new();
+    private ScrollViewer? _logScroller;
+    private bool _initialized;
 
+    /// <summary>Used by the Avalonia XAML loader/designer; the app itself passes a VM.</summary>
     public MainWindow()
+        : this(new MainWindowViewModel(new ConfigurationService(), Texts.For("es-ES")))
+    {
+    }
+
+    public MainWindow(MainWindowViewModel viewModel)
     {
         InitializeComponent();
-        DataContext = _viewModel;
 
-        _connectButton = this.FindControl<Button>("ConnectButton")!;
-        _refreshButton = this.FindControl<Button>("RefreshButton")!;
-        _clearButton = this.FindControl<Button>("ClearButton")!;
-        _copyButton = this.FindControl<Button>("CopyButton")!;
-        _codeList = this.FindControl<ListBox>("CodeList")!;
+        _viewModel = viewModel;
+        DataContext = viewModel;
 
-        _connectButton.Click += OnConnectClicked;
-        _refreshButton.Click += (_, _) => _viewModel.RefreshPorts();
-        _clearButton.Click += (_, _) => _viewModel.Clear();
-        _copyButton.Click += async (_, _) => await CopyLogAsync();
-
-        _viewModel.Entries.CollectionChanged += OnEntriesChanged;
+        RefreshButton.Click += (_, _) => _viewModel.RefreshPorts();
+        ConnectButton.Click += OnConnectClicked;
+        SettingsButton.Click += OnSettingsClicked;
+        SaveLogButton.Click += async (_, _) => await _viewModel.SaveLogAsync();
+        ClearLogButton.Click += (_, _) => _viewModel.ClearLog();
+        AutoScrollButton.Click += OnAutoScrollClicked;
+        DebugButton.Click += (_, _) => _viewModel.ShowDebugDialog();
         Closing += (_, _) => _viewModel.Shutdown();
     }
 
-    private async void OnConnectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    protected override async void OnLoaded(RoutedEventArgs e)
     {
-        // The handshake takes a couple of seconds; a second click mid-way would
-        // reopen the port and restart the sequence.
-        _connectButton.IsEnabled = false;
+        base.OnLoaded(e);
+
+        _logScroller = LogList.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+        if (_logScroller is not null)
+        {
+            _logScroller.ScrollChanged += OnLogScrollChanged;
+        }
+
+        _viewModel.Entries.CollectionChanged += OnEntriesChanged;
+
+        if (_initialized)
+        {
+            return;
+        }
+
+        _initialized = true;
+        await _viewModel.OnLoadedAsync(this, StorageProvider);
+    }
+
+    private async void OnConnectClicked(object? sender, RoutedEventArgs e)
+    {
+        // The handshake takes a couple of seconds; a second click mid-way would reopen the
+        // port and restart the sequence.
+        ConnectButton.IsEnabled = false;
         try
         {
             await _viewModel.ToggleConnectionAsync();
         }
         finally
         {
-            _connectButton.IsEnabled = true;
+            ConnectButton.IsEnabled = true;
         }
+    }
+
+    private async void OnSettingsClicked(object? sender, RoutedEventArgs e)
+    {
+        var dialog = new ConfigurationDialog
+        {
+            DataContext = new ConfigurationDialogViewModel(_viewModel.Configuration, _viewModel.Texts)
+            {
+                UpdateCatalogueAsync = () => _viewModel.RefreshCatalogueAsync(
+                    interactive: true,
+                    updateIfAvailable: true),
+            },
+        };
+
+        await dialog.ShowDialog(this);
+        _viewModel.ApplySettings();
     }
 
     private void OnEntriesChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        if (_viewModel.Entries.Count == 0)
+        if (!_autoScroll.AutoScroll || _logScroller is null || _viewModel.Entries.Count == 0)
         {
             return;
         }
 
-        _codeList.ScrollIntoView(_viewModel.Entries[^1]);
+        _logScroller.ScrollToEnd();
     }
 
-    private async Task CopyLogAsync()
+    private void OnLogScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
-        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-        if (clipboard is null)
+        if (_logScroller is null)
         {
             return;
         }
 
-        await clipboard.SetTextAsync(_viewModel.BuildPlainTextLog());
+        _autoScroll.OnScrollChanged(
+            _logScroller.Offset.Y,
+            _logScroller.Extent.Height,
+            _logScroller.Viewport.Height);
+
+        AutoScrollButton.IsVisible = !_autoScroll.AutoScroll && _viewModel.Entries.Count > 0;
+    }
+
+    private void OnAutoScrollClicked(object? sender, RoutedEventArgs e)
+    {
+        _autoScroll.Reset();
+        AutoScrollButton.IsVisible = false;
+        _logScroller?.ScrollToEnd();
+    }
+
+    private void OnAppVersionPressed(object? sender, PointerPressedEventArgs e) =>
+        _viewModel.IncrementVersionClicks();
+
+    private void OnSiteClicked(object? sender, RoutedEventArgs e) =>
+        OpenUrl("https://xboxresearch.com");
+
+    private void OnDonateClicked(object? sender, RoutedEventArgs e) =>
+        OpenUrl("https://ko-fi.com/tuxuser");
+
+    private static void OpenUrl(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+        }
+        catch (Exception)
+        {
+            // No default browser installed: nothing else to do.
+        }
     }
 }

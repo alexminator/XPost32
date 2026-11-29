@@ -2,7 +2,148 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="XPost32Monitor.App"
              RequestedThemeVariant="Dark">
+
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Default">
+          <SolidColorBrush x:Key="AppBackgroundBrush">#0f1216</SolidColorBrush>
+          <SolidColorBrush x:Key="AppPanelBrush">#181d24</SolidColorBrush>
+          <SolidColorBrush x:Key="AppPanelAltBrush">#12161c</SolidColorBrush>
+          <SolidColorBrush x:Key="AppBorderBrush">#26303c</SolidColorBrush>
+          <SolidColorBrush x:Key="AppTextBrush">#e6edf3</SolidColorBrush>
+          <SolidColorBrush x:Key="AppMutedBrush">#8b96a5</SolidColorBrush>
+          <SolidColorBrush x:Key="AppCodeBrush">#67d8ff</SolidColorBrush>
+          <SolidColorBrush x:Key="AppFlavorBrush">#f0b429</SolidColorBrush>
+          <SolidColorBrush x:Key="SeverityInfoBrush">#e6edf3</SolidColorBrush>
+          <SolidColorBrush x:Key="SeverityWarningBrush">#FFA500</SolidColorBrush>
+          <SolidColorBrush x:Key="SeverityErrorBrush">#FF6B6B</SolidColorBrush>
+        </ResourceDictionary>
+
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="AppBackgroundBrush">#0f1216</SolidColorBrush>
+          <SolidColorBrush x:Key="AppPanelBrush">#181d24</SolidColorBrush>
+          <SolidColorBrush x:Key="AppPanelAltBrush">#12161c</SolidColorBrush>
+          <SolidColorBrush x:Key="AppBorderBrush">#26303c</SolidColorBrush>
+          <SolidColorBrush x:Key="AppTextBrush">#e6edf3</SolidColorBrush>
+          <SolidColorBrush x:Key="AppMutedBrush">#8b96a5</SolidColorBrush>
+          <SolidColorBrush x:Key="AppCodeBrush">#67d8ff</SolidColorBrush>
+          <SolidColorBrush x:Key="AppFlavorBrush">#f0b429</SolidColorBrush>
+          <SolidColorBrush x:Key="SeverityInfoBrush">#e6edf3</SolidColorBrush>
+          <SolidColorBrush x:Key="SeverityWarningBrush">#FFA500</SolidColorBrush>
+          <SolidColorBrush x:Key="SeverityErrorBrush">#FF6B6B</SolidColorBrush>
+        </ResourceDictionary>
+
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="AppBackgroundBrush">#f6f8fa</SolidColorBrush>
+          <SolidColorBrush x:Key="AppPanelBrush">#ffffff</SolidColorBrush>
+          <SolidColorBrush x:Key="AppPanelAltBrush">#f1f4f8</SolidColorBrush>
+          <SolidColorBrush x:Key="AppBorderBrush">#d0d7de</SolidColorBrush>
+          <SolidColorBrush x:Key="AppTextBrush">#1f2328</SolidColorBrush>
+          <SolidColorBrush x:Key="AppMutedBrush">#5d6673</SolidColorBrush>
+          <SolidColorBrush x:Key="AppCodeBrush">#0550ae</SolidColorBrush>
+          <SolidColorBrush x:Key="AppFlavorBrush">#9a6700</SolidColorBrush>
+          <SolidColorBrush x:Key="SeverityInfoBrush">#1f2328</SolidColorBrush>
+          <SolidColorBrush x:Key="SeverityWarningBrush">#B45F04</SolidColorBrush>
+          <SolidColorBrush x:Key="SeverityErrorBrush">#D32F2F</SolidColorBrush>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+
   <Application.Styles>
     <FluentTheme />
+
+    <Style Selector="Window">
+      <Setter Property="Background" Value="{DynamicResource AppBackgroundBrush}" />
+      <Setter Property="FontFamily" Value="Segoe UI, Inter, sans-serif" />
+    </Style>
+
+    <Style Selector="Border.panel">
+      <Setter Property="Background" Value="{DynamicResource AppPanelBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="12" />
+    </Style>
+
+    <Style Selector="Button">
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="12,5" />
+    </Style>
+
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="{DynamicResource SystemAccentColor}" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+
+    <Style Selector="Button.pill">
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Padding" Value="14,5" />
+    </Style>
+
+    <Style Selector="Button.link">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource SystemAccentColor}" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+
+    <Style Selector="TextBlock.muted">
+      <Setter Property="Foreground" Value="{DynamicResource AppMutedBrush}" />
+    </Style>
+
+    <Style Selector="TextBlock.section">
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+    </Style>
+
+    <Style Selector="TextBlock.logMono">
+      <Setter Property="FontFamily" Value="Consolas,Menlo,Monospace" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+
+    <Style Selector="TextBlock.logDescription">
+      <Setter Property="Opacity" Value="0.85" />
+    </Style>
+
+    <Style Selector="TextBlock.logText">
+      <Setter Property="Foreground" Value="{DynamicResource SeverityInfoBrush}" />
+    </Style>
+
+    <Style Selector="TextBlock.logText.severity-warning">
+      <Setter Property="Foreground" Value="{DynamicResource SeverityWarningBrush}" />
+    </Style>
+
+    <Style Selector="TextBlock.logText.severity-error">
+      <Setter Property="Foreground" Value="{DynamicResource SeverityErrorBrush}" />
+    </Style>
+
+    <Style Selector="SelectableTextBlock.logText">
+      <Setter Property="Foreground" Value="{DynamicResource SeverityInfoBrush}" />
+    </Style>
+
+    <Style Selector="SelectableTextBlock.logText.severity-warning">
+      <Setter Property="Foreground" Value="{DynamicResource SeverityWarningBrush}" />
+    </Style>
+
+    <Style Selector="SelectableTextBlock.logText.severity-error">
+      <Setter Property="Foreground" Value="{DynamicResource SeverityErrorBrush}" />
+    </Style>
+
+    <Style Selector="ListBox">
+      <Setter Property="Padding" Value="0" />
+    </Style>
+
+    <Style Selector="ListBoxItem">
+      <Setter Property="Padding" Value="4,2" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="4" />
+    </Style>
+
+    <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AppPanelAltBrush}" />
+    </Style>
   </Application.Styles>
 </Application>

@@ -1,0 +1,70 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="XPost32Monitor.Views.ConfigurationDialog"
+        Title="{Binding Texts.Configuration}"
+        Width="500" Height="700" MinWidth="420" MinHeight="480"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource AppPanelBrush}">
+
+  <Grid RowDefinitions="*,Auto" Margin="18">
+    <ScrollViewer Grid.Row="0">
+      <StackPanel Spacing="10">
+
+        <TextBlock Classes="section" Text="{Binding Texts.Language}" />
+        <ComboBox Width="220" HorizontalAlignment="Left"
+                  ItemsSource="{Binding Languages}"
+                  SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}">
+          <ComboBox.ItemTemplate>
+            <DataTemplate>
+              <TextBlock Text="{Binding Name}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+
+        <TextBlock Classes="section" Text="{Binding Texts.Theme}" Margin="0,8,0,0" />
+        <ComboBox Width="220" HorizontalAlignment="Left"
+                  ItemsSource="{Binding ThemeOptions}"
+                  SelectedItem="{Binding SelectedTheme, Mode=TwoWay}">
+          <ComboBox.ItemTemplate>
+            <DataTemplate>
+              <TextBlock Text="{Binding DisplayName}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+
+        <TextBlock Classes="section" Text="{Binding Texts.Updates}" Margin="0,8,0,0" />
+        <CheckBox Content="{Binding Texts.CheckAppUpdates}" IsChecked="{Binding CheckForAppUpdates}" />
+        <CheckBox Content="{Binding Texts.CheckCodeUpdates}" IsChecked="{Binding CheckForCodeUpdates}" />
+        <TextBox Text="{Binding CatalogUrl, Mode=TwoWay}"
+                 Watermark="{Binding Texts.CatalogUrl}"
+                 IsEnabled="{Binding IsCatalogUrlEnabled}" />
+        <CheckBox Content="{Binding Texts.CheckFwUpdates}" IsChecked="{Binding CheckForFwUpdates}" />
+        <Button x:Name="UpdateCatalogButton"
+                Content="{Binding Texts.UpdateCatalog}"
+                HorizontalAlignment="Left"
+                Click="OnUpdateCatalogClicked" />
+
+        <TextBlock Classes="section" Text="{Binding Texts.LogSettings}" Margin="0,8,0,0" />
+        <CheckBox Content="{Binding Texts.ShowTimestamps}" IsChecked="{Binding ShowTimestamps}" />
+
+        <TextBlock Classes="section" Text="{Binding Texts.DescriptionSettings}" Margin="0,8,0,0" />
+        <ComboBox Width="240" HorizontalAlignment="Left"
+                  ItemsSource="{Binding DescriptionModes}"
+                  SelectedItem="{Binding SelectedMode, Mode=TwoWay}">
+          <ComboBox.ItemTemplate>
+            <DataTemplate>
+              <TextBlock Text="{Binding DisplayName}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+      </StackPanel>
+    </ScrollViewer>
+
+    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right"
+                Spacing="8" Margin="0,14,0,0">
+      <Button Content="{Binding Texts.Cancel}" Click="OnCancelClicked" />
+      <Button Classes="primary" Content="{Binding Texts.Save}" MinWidth="96"
+              HorizontalContentAlignment="Center" Click="OnSaveClicked" />
+    </StackPanel>
+  </Grid>
+</Window>

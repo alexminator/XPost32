@@ -1,27 +1,31 @@
 using System.IO.Ports;
 using System.Text;
+using XPost32Monitor.Models;
 
 namespace XPost32Monitor.Services;
 
 /// <summary>
 /// Owns the serial port and speaks the firmware's line protocol.
 ///
-/// The port is opened with DTR and RTS **deasserted**. .NET asserts both by
-/// default, and on ESP32 boards those lines are wired to EN/IO0, so the default
-/// makes the board reboot on every connect. That reboot is exactly what made the
-/// original monitor app fail: it connected, the board restarted, the app read the
-/// ROM boot log and gave up.
+/// The port is opened with DTR and RTS **deasserted**. .NET asserts both by default, and
+/// on ESP32 boards those lines drive EN/IO0, so the default makes the board reboot on
+/// every connect. That reboot is exactly what made the original monitor app fail: it
+/// connected, the board restarted, the app read the ROM boot log and gave up.
 ///
-/// The REPL prompt (">> ") carries no newline, so the handshake can only be
-/// detected on the raw byte stream, never with ReadLine().
+/// The REPL prompt (">> ") carries no newline, so the handshake can only be detected on
+/// the raw byte stream, never with ReadLine().
 /// </summary>
 public sealed class SerialMonitor : IDisposable
 {
     public const int BaudRate = 115200;
 
-    private const int ReadTimeoutMs = 100;
+    /// <summary>The original app rejected anything older; the protocol has not changed since.</summary>
+    public const string MinimumFirmwareVersion = "v0.4.0";
+
+    private const int ReadTimeoutMs = 50;
     private const int PromptTimeoutMs = 2500;
     private const int PromptAttempts = 4;
+    private const int HandshakeTimeoutMs = 2500;
     private const int MaxPendingChars = 4096;
 
     private readonly object _sync = new();
@@ -30,9 +34,11 @@ public sealed class SerialMonitor : IDisposable
     private Thread? _reader;
     private volatile bool _running;
     private volatile bool _promptArrived;
-
-    /// <summary>A parsed POST code line.</summary>
-    public event Action<PostCodeEntry>? CodeReceived;
+    private TaskCompletionSource<bool>? _versionTcs;
+    private TaskCompletionSource<bool>? _configTcs;
+    private bool _configMirrorSeen;
+    private bool _configPortraitSeen;
+    private bool _configTimestampsSeen;
 
     /// <summary>Every complete line the firmware printed, ANSI already stripped.</summary>
     public event Action<string>? LineReceived;
@@ -40,31 +46,38 @@ public sealed class SerialMonitor : IDisposable
     /// <summary>Progress and error messages for the UI (not device output).</summary>
     public event Action<string>? StatusChanged;
 
+    /// <summary>The port was closed, either by the user or by a read failure.</summary>
+    public event Action? Disconnected;
+
+    public event Action? DeviceStateChanged;
+
+    public event Action? DeviceConfigChanged;
+
+    public string FirmwareVersion { get; private set; } = string.Empty;
+
+    public string BuildDate { get; private set; } = string.Empty;
+
+    public bool MirrorDisplay { get; private set; }
+
+    public bool PortraitMode { get; private set; }
+
+    public bool PrintTimestamps { get; private set; }
+
+    public bool PrintColors { get; private set; }
+
     public bool IsOpen => _port?.IsOpen == true;
 
-    public static IReadOnlyList<string> AvailablePorts()
-    {
-        try
-        {
-            var names = SerialPort.GetPortNames();
-            Array.Sort(names, StringComparer.OrdinalIgnoreCase);
-            return names;
-        }
-        catch (Exception)
-        {
-            return Array.Empty<string>();
-        }
-    }
+    public static IReadOnlyList<PortInfo> GetPorts() => PortEnumerator.GetPorts();
 
     /// <summary>
-    /// Opens the port, interrupts whatever the firmware is doing (boot screens
-    /// included), waits for the REPL and leaves the board in POST monitoring.
+    /// Opens the port, interrupts whatever the firmware is doing (boot screens included),
+    /// waits for the REPL and leaves the board in POST monitoring.
     /// </summary>
     public async Task<bool> ConnectAsync(string? portName, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(portName))
         {
-            StatusChanged?.Invoke("Elige un puerto primero.");
+            StatusChanged?.Invoke(string.Empty);
             return false;
         }
 
@@ -88,10 +101,12 @@ public sealed class SerialMonitor : IDisposable
         }
         catch (Exception ex)
         {
-            StatusChanged?.Invoke($"No se pudo abrir {portName}: {ex.Message}");
+            StatusChanged?.Invoke($"{portName}: {ex.Message}");
             port.Dispose();
             return false;
         }
+
+        ResetDeviceState();
 
         lock (_sync)
         {
@@ -107,26 +122,48 @@ public sealed class SerialMonitor : IDisposable
         };
         _reader.Start();
 
-        StatusChanged?.Invoke($"{portName} abierto a {BaudRate} baudios (DTR/RTS en bajo).");
-
         if (!await WaitForPromptAsync(cancellationToken))
         {
-            StatusChanged?.Invoke("La placa no respondió al CTRL+C.");
+            StatusChanged?.Invoke("nosignal");
             Disconnect();
             return false;
         }
 
-        StatusChanged?.Invoke("REPL listo.");
-
-        // version and config are answered by the firmware in a couple of
-        // milliseconds; the small gaps only keep the replies in order.
+        // version -> firmware/build date, exactly like the original handshake.
+        _versionTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         WriteLine("version");
-        await Task.Delay(120, cancellationToken);
-        WriteLine("config");
-        await Task.Delay(120, cancellationToken);
-        WriteLine("post");
 
-        StatusChanged?.Invoke("Monitoreando códigos POST.");
+        var gotVersion = await WaitAsync(_versionTcs.Task, HandshakeTimeoutMs, cancellationToken);
+        if (!gotVersion)
+        {
+            StatusChanged?.Invoke("nosignal");
+            Disconnect();
+            return false;
+        }
+
+        if (new SemanticVersion(FirmwareVersion) < new SemanticVersion(MinimumFirmwareVersion))
+        {
+            Disconnect();
+            StatusChanged?.Invoke("oldfirmware");
+            return false;
+        }
+
+        _configTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        WriteLine("config");
+
+        var gotConfig = await WaitAsync(_configTcs.Task, HandshakeTimeoutMs, cancellationToken);
+        if (!gotConfig)
+        {
+            Disconnect();
+            StatusChanged?.Invoke("noconfig");
+            return false;
+        }
+
+        // Do NOT send "colors": in the firmware that command toggles the setting, so the
+        // original app (which sent it whenever colours were already ON) silently turned
+        // them off. ANSI is stripped when parsing, so colours can stay as the user set them.
+        WriteLine("post");
+        StatusChanged?.Invoke("monitoring");
         return true;
     }
 
@@ -158,6 +195,27 @@ public sealed class SerialMonitor : IDisposable
 
         _reader?.Join(500);
         _reader = null;
+
+        ResetDeviceState();
+        Disconnected?.Invoke();
+    }
+
+    private void ResetDeviceState()
+    {
+        _promptArrived = false;
+        _versionTcs = null;
+        _configTcs = null;
+        _configMirrorSeen = _configPortraitSeen = _configTimestampsSeen = false;
+        MirrorDisplay = PortraitMode = PrintTimestamps = PrintColors = false;
+    }
+
+    private static async Task<bool> WaitAsync(
+        Task task,
+        int timeoutMs,
+        CancellationToken cancellationToken)
+    {
+        var completed = await Task.WhenAny(task, Task.Delay(timeoutMs, cancellationToken));
+        return completed == task && task.IsCompletedSuccessfully;
     }
 
     private async Task<bool> WaitForPromptAsync(CancellationToken cancellationToken)
@@ -201,7 +259,7 @@ public sealed class SerialMonitor : IDisposable
         }
         catch (Exception ex)
         {
-            StatusChanged?.Invoke($"Error al escribir en el puerto: {ex.Message}");
+            StatusChanged?.Invoke($"write: {ex.Message}");
         }
     }
 
@@ -245,6 +303,13 @@ public sealed class SerialMonitor : IDisposable
 
             HandleChunk(new string(buffer, 0, read));
         }
+
+        if (_running && IsOpen)
+        {
+            // Read failed under us (cable pulled, board reset): let the UI know once.
+            _running = false;
+            Disconnected?.Invoke();
+        }
     }
 
     private void HandleChunk(string chunk)
@@ -268,8 +333,8 @@ public sealed class SerialMonitor : IDisposable
                 _pending.Remove(0, newline + 1);
             }
 
-            // The prompt is printed without a newline; consume it so the pending
-            // buffer does not grow while the board idles.
+            // The prompt is printed without a newline; consume it so the pending buffer
+            // does not grow while the board idles.
             var rest = _pending.ToString();
             if (rest.EndsWith(">> ", StringComparison.Ordinal))
             {
@@ -282,21 +347,56 @@ public sealed class SerialMonitor : IDisposable
             }
         }
 
-        foreach (var line in lines)
+        foreach (var rawLine in lines)
         {
-            if (line.Length == 0)
+            var line = PostCodeParser.StripAnsi(rawLine);
+            HandleLine(line);
+
+            if (line.Length > 0)
             {
-                continue;
+                LineReceived?.Invoke(line);
             }
+        }
+    }
 
-            var clean = PostCodeParser.StripAnsi(line);
+    private void HandleLine(string line)
+    {
+        if (PostCodeParser.TryParseVersion(line, out var version, out var date))
+        {
+            FirmwareVersion = version;
+            BuildDate = date;
+            DeviceStateChanged?.Invoke();
+            _versionTcs?.TrySetResult(true);
+            return;
+        }
 
-            if (PostCodeParser.TryParseCode(clean, out var entry))
+        // The config listing arrives as four lines; the last one is "Print colors".
+        if (PostCodeParser.TryParseOnOff(line, "Display mirrored") is bool mirror)
+        {
+            MirrorDisplay = mirror;
+            _configMirrorSeen = true;
+        }
+        else if (PostCodeParser.TryParseOnOff(line, "Disp rotation portrait") is bool portrait)
+        {
+            PortraitMode = portrait;
+            _configPortraitSeen = true;
+        }
+        else if (PostCodeParser.TryParseOnOff(line, "Print timestamps") is bool timestamps)
+        {
+            PrintTimestamps = timestamps;
+            _configTimestampsSeen = true;
+        }
+        else if (PostCodeParser.TryParseOnOff(line, "Print colors") is bool colors)
+        {
+            PrintColors = colors;
+
+            // Completing on the last key of the listing avoids a fixed sleep guessing when
+            // the reply ended.
+            if (_configMirrorSeen && _configPortraitSeen && _configTimestampsSeen)
             {
-                CodeReceived?.Invoke(entry);
+                DeviceConfigChanged?.Invoke();
+                _configTcs?.TrySetResult(true);
             }
-
-            LineReceived?.Invoke(clean);
         }
     }
 

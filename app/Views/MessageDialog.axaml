@@ -1,0 +1,19 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="XPost32Monitor.Views.MessageDialog"
+        Width="460" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource AppPanelBrush}">
+
+  <StackPanel Margin="20" Spacing="14">
+    <TextBlock x:Name="MessageText" TextWrapping="Wrap"
+               Foreground="{DynamicResource AppTextBrush}" FontSize="13" />
+    <Button x:Name="LinkButton" Classes="link" IsVisible="False"
+            HorizontalAlignment="Left" />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button x:Name="CancelButton" IsVisible="False" />
+      <Button x:Name="OkButton" Classes="primary" MinWidth="96"
+              HorizontalContentAlignment="Center" />
+    </StackPanel>
+  </StackPanel>
+</Window>

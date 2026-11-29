@@ -6,6 +6,7 @@ compile_commands.json
 # Desktop monitor app (app/): .NET build output
 app/bin/
 app/obj/
+app/publish/
 app/*.user
 # Notas de trabajo locales (planes, tareas futuras, borradores)
 docs/

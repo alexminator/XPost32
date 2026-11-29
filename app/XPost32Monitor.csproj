@@ -10,6 +10,9 @@
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
     <AssemblyName>XPost32Monitor</AssemblyName>
     <RootNamespace>XPost32Monitor</RootNamespace>
+    <!-- Shown in the title/footer and compared against GitHub tags for update checks;
+         the release workflow overrides it with the pushed tag. -->
+    <Version>0.5.1</Version>
   </PropertyGroup>
 
   <ItemGroup>

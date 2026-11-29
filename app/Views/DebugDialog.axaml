@@ -1,0 +1,50 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="XPost32Monitor.Views.DebugDialog"
+        Title="{Binding Texts.DebugTools}"
+        Width="500" Height="640"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource AppPanelBrush}">
+
+  <Grid RowDefinitions="*,Auto" Margin="18">
+    <ScrollViewer Grid.Row="0">
+      <StackPanel Spacing="10">
+
+        <TextBlock Classes="section" Text="{Binding Texts.FillDummyData}" />
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <NumericUpDown Value="{Binding EntryCount, Mode=TwoWay}"
+                         Minimum="1" Maximum="10000" Increment="1" Width="150" />
+          <Button Content="{Binding Texts.Fill}" Click="OnFillClicked" />
+        </StackPanel>
+
+        <TextBlock Classes="section" Text="{Binding Texts.DecodeStandalone}" Margin="0,10,0,0" />
+        <TextBlock Classes="muted" Text="{Binding Texts.ConsoleModel}" />
+        <ComboBox HorizontalAlignment="Stretch"
+                  ItemsSource="{Binding ConsoleModels}"
+                  SelectedItem="{Binding SelectedConsoleModel, Mode=TwoWay}">
+          <ComboBox.ItemTemplate>
+            <DataTemplate>
+              <TextBlock Text="{Binding DisplayName}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <TextBox Text="{Binding CodeInput, Mode=TwoWay}" Watermark="0x0000" />
+        <Button Content="{Binding Texts.Decode}" HorizontalAlignment="Right"
+                Click="OnDecodeClicked" />
+
+        <TextBlock Classes="section" Text="{Binding Texts.Result}" Margin="0,10,0,0" />
+        <Border BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1"
+                CornerRadius="6" Padding="10" MinHeight="90">
+          <TextBlock Text="{Binding ResultText}" FontFamily="Consolas,Menlo,Monospace"
+                     TextWrapping="Wrap" Foreground="{DynamicResource AppTextBrush}" />
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+
+    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right"
+                Margin="0,14,0,0">
+      <Button Content="{Binding Texts.Close}" MinWidth="96"
+              HorizontalContentAlignment="Center" Click="OnCloseClicked" />
+    </StackPanel>
+  </Grid>
+</Window>
