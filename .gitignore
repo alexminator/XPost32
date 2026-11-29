@@ -10,3 +10,6 @@ app/publish/
 app/*.user
 # Notas de trabajo locales (planes, tareas futuras, borradores)
 docs/
+
+# Python bytecode from the PlatformIO version hook
+__pycache__/

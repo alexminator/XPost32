@@ -26,7 +26,9 @@ def get_firmware_version():
     #                           build still works, but the monitor rejects it.
     #                           Push a tag - see "Releases and versioning".
     rev = run_git(["rev-parse", "--short", "HEAD"])
-    tag = run_git(["describe", "--tags", "--abbrev=0"])
+    # Only firmware tags: the app has its own app-vX.Y.Z sequence, and picking one
+    # of those here would print "app-v0.6.0" as the firmware version.
+    tag = run_git(["describe", "--tags", "--match", "v[0-9]*", "--abbrev=0"])
 
     if tag:
         version = tag

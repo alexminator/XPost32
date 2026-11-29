@@ -1,0 +1,100 @@
+name: Release firmware
+
+# Firmware tags are plain v0.5.2; the app ships under its own app-v* tags, so
+# publishing one never rebuilds or republishes the other.
+on:
+  push:
+    tags: ['v[0-9]*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Firmware version without the leading v (e.g. 0.5.2)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Resolve version
+        id: version
+        run: |
+          VERSION="${{ inputs.version }}"
+          if [ -z "$VERSION" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Not a release version: '$VERSION'" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Install PlatformIO Core and esptool
+        run: pip install --upgrade platformio esptool
+
+      - name: Build PlatformIO Project
+        run: |
+          pio run \
+            -e esp32 \
+            -e esp32s3 \
+            -e waveshare_esp32s3_zero \
+            -e esp32c3_supermini
+
+      - name: Merge ESP32 images into single flashable binaries
+        run: |
+          BOOT_APP0=$(find ~/.platformio/packages -name boot_app0.bin -print -quit)
+          if [ -z "$BOOT_APP0" ]; then
+            echo "boot_app0.bin not found" >&2
+            exit 1
+          fi
+
+          merge() {
+            chip="$1"; out="$2"; freq="$3"; size="$4"; boot="$5"; dir="$6"
+            python -m esptool --chip "$chip" merge-bin \
+              -o "$out" \
+              --flash-mode dio --flash-freq "$freq" --flash-size "$size" \
+              "$boot" "$dir/bootloader.bin" \
+              0x8000 "$dir/partitions.bin" \
+              0xe000 "$BOOT_APP0" \
+              0x10000 "$dir/firmware.bin"
+          }
+
+          merge esp32  .pio/build/esp32/durango_post_monitor_esp32.bin                    40m 2MB  0x1000 .pio/build/esp32
+          merge esp32s3 .pio/build/esp32s3/durango_post_monitor_esp32s3.bin               80m 4MB  0x0    .pio/build/esp32s3
+          merge esp32s3 .pio/build/waveshare_esp32s3_zero/durango_post_monitor_esp32s3_zero.bin 80m 4MB 0x0 .pio/build/waveshare_esp32s3_zero
+          merge esp32c3 .pio/build/esp32c3_supermini/durango_post_monitor_esp32c3_supermini.bin 80m 4MB 0x0 .pio/build/esp32c3_supermini
+
+      - name: Name the images after the version they were built with
+        # The asset name is the only place the flasher sees the firmware version,
+        # so it goes there too instead of only inside the binary's boot log.
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir dist/
+          cp .pio/build/esp32/durango_post_monitor_esp32.bin                                   "dist/xpost32-firmware-$VERSION-esp32.bin"
+          cp .pio/build/esp32s3/durango_post_monitor_esp32s3.bin                                "dist/xpost32-firmware-$VERSION-esp32s3.bin"
+          cp .pio/build/waveshare_esp32s3_zero/durango_post_monitor_esp32s3_zero.bin            "dist/xpost32-firmware-$VERSION-esp32s3_zero.bin"
+          cp .pio/build/esp32c3_supermini/durango_post_monitor_esp32c3_supermini.bin            "dist/xpost32-firmware-$VERSION-esp32c3_supermini.bin"
+          cp README.md dist/
+          cd dist
+          zip -r "../xpost32-firmware-$VERSION.zip" .
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: v${{ steps.version.outputs.version }}
+          name: Firmware v${{ steps.version.outputs.version }}
+          generate_release_notes: false
+          files: |
+            xpost32-firmware-*.zip
+            dist/xpost32-firmware-*.bin
