@@ -84,10 +84,96 @@ Two tasks, one shared `RuntimeState` (`runtimeState`):
   change the receiver's I2C pins goes through `CoreMailbox` (`RESET_TIMESTAMP`,
   `SET_I2C0_PINS`) instead of touching `Wire` from the loop task.
 
+Phase reporting is `@state <phase> <detail>` (and the 4th field of `@pong`): `monitor`
+alone cannot distinguish the wait animation from a console that is already sending, so the
+detail adds `guide`, `anim`, `idle`, `wait` and `codes` (plus `splash`, `prompt`, `work`).
+Older clients read the first token and ignore the rest.
+
 `Config` in EEPROM (magic `CFG0`, `CFG_VERSION` 4) holds mirror/rotation/colour/
 timestamp flags and the Xbox pin pair, with explicit migrations for older versions. When
 you change the struct, bump `CFG_VERSION` and add a migration case - never let an old
 blob be reinterpreted.
+
+### Serial contract and protocol v2
+
+The port is a 115200 8N1 ASCII console. The lines XboxPostcodeMonitor parses (`FW:`, the
+`Notice:`/`Error:` pairs, the POST format) are frozen; everything new is additive and only
+appears after `hello`, which starts a machine session (`proto2Active`):
+
+- `hello` prints `@proto 2`, `@dev`, `@fw`, `@build`, `@chip <model> r<major>.<minor>
+  <n>core`, `@mac` (eFuse), `@boot` (NVS counter), `@rst` (`esp_reset_reason`; `usb` is
+  the DTR/RTS reset a host triggers), `@state`, `@uptime`, `@display` (panel, `present=`,
+  `ackfail=` on the bit-banged builds), `@queue dropped=<total>`, `@cfg ...` and `@end`. It
+  also enables the machine channel for the rest of the session.
+- `@state` is the phase the loop task is in (`currentPhaseName()`): `boot` (splash and
+  credits, i.e. `bootFinished == false`), `repl`, `monitor` (POST loop; codes may or may
+  not be arriving) or `command` (one-shot REPL state). It rides in `hello` and in every
+  `@pong`, and `state` prints it on demand, so the app's board card follows the firmware
+  without a separate poll.
+- `ping` replies `@pong <boot> <uptimeMs> <phase>`; `bye` replies `@ok bye`, drops the flag and
+  restarts the monitor so the panel shows the logo again; `get cfg`; `set cfg
+  key=value` (absolute, unlike the legacy toggles) with `@ok set` / `!err bad_args`.
+- `@end` is the fix for the old contract, where the app had to guess that `config` had
+  finished printing at its fourth key.
+- While `proto2Active`, `STATE_POST_MONITOR` parses whole lines too, so the app can keep
+  the link alive and say goodbye; without it the legacy single-key `r`/`l` stay immediate.
+  CTRL+C clears the flag and drops the app guide, exactly like before.
+- The REPL accepts `= - _ . :` as command characters (the echo has to match the input);
+  without `=` a `set cfg ts=1` line arrived as `set cfg ts1`.
+- `@boot` costs one NVS write per boot (`Preferences` namespace `xpost32`, key `boot`).
+  That counter plus `@rst` is how the app tells "the board restarted" from "a different
+  board", which the C3 cannot report over USB any other way.
+
+The desktop app asks `hello` first and falls back to `CTRL+C` -> `version` -> `config` ->
+`post` when the board answers `Unknown command` (legacy firmware), so one build speaks to
+both. `version` keeps setting `appGuideActive` for the legacy path.
+
+`MainWindow` is split by owner: a port bar (picker/Refresh/Connect only), an ESP32 board
+card fed by the v2 identity + heartbeat, a separate Xbox console card (model, save/clear
+log, last code) and the log. Board facts live in the board card; the header carries the
+app's voice as notices, each prefixed with its actor (`ESP32:`, `Consola Xbox:`, `App:`) and
+a severity badge (blue info, amber warning, red error via `noticeIcon-*`). `NoticeText` is
+the one-line status, and while a session is open with no code yet a second `ConsoleNoticeText`
+line tells the Xbox side what to do (`HasConsoleNotice`), which is why the console card and
+the log header carry no prose (the empty-log explanation and the model prompt were removed
+there). A 2 s
+`DispatcherTimer` watches `GetPortNames()`; a port on an ESP32's own USB (`303A:1001`,
+`303A:0002`) that appears while the app is open is handshaked automatically (once per
+appearance, never for ports present at start-up and never when a session is already open),
+which is why `@state` and `@pong` carry live data. A CP210x/CH340/CH9102/FTDI port is
+recognised in the picker (`PortInfo.IsUsbBridge`) but never probed: those bridge IDs are
+shared with unrelated hardware, so CTRL+C only leaves once the user picks the port and
+presses Connect. A user Disconnect adds the board to `_suppressedAutoReconnect`, because closing
+the port reboots the C3 and its COM returns seconds later (Refresh/Connect clears it); a
+port that vanished after an unplug is still reconnected when it reappears. A stray COM with
+no USB identity is never preselected. `assets/` photos used by the Help window are copied to
+`app/Assets/help/{facet-pads,panel,ssd1306}.jpg`.
+
+Connection loss is reported with a reason (`DisconnectReason`), because a deliberate
+Disconnect and a pulled cable used to look the same: `User` (button; writes `bye`),
+`LinkLost` (three unanswered pings) and `DeviceGone` (read or write failure, the heartbeat
+seeing a closed port, or the 2 s port watcher noticing the open device left the list - the
+case Windows does not reliably surface through `SerialPort.IsOpen`). The header shows the
+matching message, the board card empties (`ResetDeviceState()` clears firmware/build too),
+and only one path reports per session (`_sessionActive` / `_closeSignalled`). A cable drop
+reconnects automatically when the COM returns; a user Disconnect is suppressed for that
+device until Connect or Refresh. A `DeviceGone` also puts the device's USB key in
+`_vanishedPortKeys`, so the picker drops the COM immediately instead of keeping a dead
+port for the seconds Windows needs to tear the USB node down (the entry returns once the
+OS stops reporting it and the board is replugged; Refresh clears the marks by hand).
+
+Connect is single-flight: the card is not "connected" until the handshake ends, so the
+button still reads Connect while one runs, and a second press would otherwise start a
+second session on the same COM. `_connectAttempt` cancels the attempt in flight (its own
+CTS) and only the newest one applies its result; `SerialMonitor` mirrors this with
+`_attempt`, so a superseded handshake cannot close or report on the newer port, and the
+reader thread is bound to the port it was started for instead of re-reading the shared
+field. Events are tagged by reality, not order: `OnDisconnected` ignores a late event when
+`IsOpen` is true, and the 2 s watcher runs `ReconcileConnection()` so the card re-adopts an
+open port (or drops a closed one) even if an event was lost - the state the user used to
+reach by combining Refresh and Connect. `OpenPort()` retries twice, 120 ms apart, when
+Windows still holds the COM or the just-rebooted C3 is re-enumerating, because that is the
+other half of "pressing Connect again" failing with access denied.
 
 ### POST monitor flow
 
@@ -124,8 +210,10 @@ resets the timestamp, `l` prints the last codes.
 - `printAppGuide()` draws a band title plus three centred steps in the blue area. It is
   what the panel shows when the desktop monitor app is attached.
 - App detection: XboxPostcodeMonitor (`SerialService.ConnectAsync`) sends CTRL+C, then
-  `version`, `config`, `post` when the user clicks Connect. The `version` handler sets
-  `appGuideActive` and is serial-only (drawing there delays the `config` reply the app reads
+  `version`, `config`, `post` when the user clicks Connect. Our app uses CTRL+C + `hello` +
+  `post` instead, so the v2 `hello` handler sets `appGuideActive` too (legacy `version`
+  keeps doing it) and the monitor paints the guide once even if it was already running.
+  The `version` handler is serial-only (drawing there delays the `config` reply the app reads
   100 ms later, and the panel redraw used to flash the FW banner over the screen the guide
   needs). The REPL also echoes `">> "` on CTRL+C itself, not only after a command line:
   that is the first thing the app reads. The flag clears on the first POST code and on any
@@ -153,6 +241,10 @@ resets the timestamp, `l` prints the last codes.
   SOF-based, so it stays true once the host closes the port). A host closing the COM port is
   therefore invisible to the firmware; making it work needs the app to send a goodbye command
   (or an ESP32-S3 build, whose `USBCDC` does expose `dtr()`).
+- The boot credits exist for the board used **without** the PC: any host byte pre-empts
+them (see the boot hook) so the app can handshake in well under a second, and the panel
+then shows the app guide instead. Do not "restore" the credits for app sessions - that
+would make Connect wait for the whole ~12 s boot.
 - While the logo is held and no code arrives, `serviceIdleHint()` scrolls one of the two
   `IDLE_HINTS` through the yellow band (`drawBandMarquee()`):
   "Con la aplicacion abierta y conectado al PC: elige puerto, modelo de Xbox y presiona
@@ -203,6 +295,67 @@ resets the timestamp, `l` prints the last codes.
 - To swap in a new final frame: take `y` = first non-blank row, `rows` = slice height,
   bit-reverse each byte, and check the caption's ink is centred under the logo (it is baked
   into the bitmap - the panel cannot re-centre it).
+
+## Desktop monitor app (`app/`)
+
+Avalonia/.NET 10 Windows app, an alternative to XboxPostcodeMonitor. It talks to the same
+REPL over the serial port: CTRL+C, then `hello` (protocol v2) with a fallback to
+`version` / `config` / `post`. Once the board answered `hello` the app sends `ping` every
+3 s (three unanswered pings = link lost, because a POST session can be silent for
+minutes) and `bye` on Disconnect, which is the only disconnect signal the C3 can receive.
+`PortEnumerator` reads `Enum\USB\VID_PID\instance` so each port carries its VID:PID and
+its stable instance path; `LastDevicePath` in `config.json` lets the app preselect the
+same board after Windows renumbers the COM, and a single ESP32-family candidate is selected
+automatically (never when two are plugged in). The footer shows the chip model ("ESP32-C3
+r0.4 1core") from `@chip` next to the firmware version.
+
+- Port identity is three-valued in `PortInfo` (`Models/Definitions.cs`): `IsEsp32` = the
+  chip's own USB endpoints (`303A:1001`, `303A:0002`), `IsUsbBridge` = CP210x/CH340/CH9102/
+  FTDI and `IsEspFamily` = either. Only `IsEsp32` may be handshaked by the 2 s watcher: a
+  bridge ID is shared with printers, modems and Arduinos, so sending CTRL+C there would open
+  a stranger's port. Bridges are still tagged `(ESP32)` in the picker and count for the
+  preselect and the notices. The cost is deliberate: a classic ESP32 dev board behind a
+  CP2102 no longer auto-connects, the user picks it and presses Connect.
+- Notices follow the same split. With nothing selected, `ToggleConnectionAsync` names the
+  boards in the list (`StatusMultipleBoards`) instead of the old `NoPortSelected` ("no board
+  connected"), which only stays for an empty list; `IdleNoticeText` says "ready" with the
+  selected port, or lists several candidates; `ShowSelectionNotice` warns when the selected
+  port is not an ESP32-family port; `UpdateOtherBoardNotice` warns while connected that a
+  second board is waiting. After a button Disconnect, `OnDisconnected` names the other boards
+  (`StatusDisconnectedOther`), because the user did choose to leave one; with a single board
+  it keeps the plain `StatusDisconnected`.
+- Separate version line from the firmware: `app/XPost32Monitor.csproj` `<Version>` (published
+  as `app-vX.Y.Z` tags, firmware stays on `vX.Y.Z`); `UpdateChecker` filters GitHub releases
+  by tag prefix because `releases/latest` mixes both families.
+- Brand assets live in `app/Assets/`, included with `<AvaloniaResource Include="Assets/**" />`:
+  `brand/xpost32-logo.png` (wordmark) and one `icons/favicon.ico` with real alpha at
+  16/24/32/64, used as the exe `ApplicationIcon` and the icon of every window. Do not fan it
+  out into per-size files again: Windows picks the frame it needs.
+- The header (`Border.header` in `App.axaml`) is neutral: the green gradient band and the
+  light plate behind the wordmark were both removed on request, so the logo sits straight on
+  the app background above a hairline. Its dark green "POST" therefore reads faintly on the
+  dark theme - a deliberate trade-off, not a rendering bug; do not reintroduce a background
+  behind the image.
+- Footer metadata (firmware / catalogue / app) uses one green `Border.tag` per *label* with
+  its value as plain text beside it: labels are fixed-width so the row stays aligned, while
+  values change length (a full timestamp, "not connected") and would stretch the pill with
+  them. That tag is the header's old version badge - it lives only here now, since the header
+  repeated the app version a second time. The App tag is a `Button.tag` because five clicks
+  still unlock the debug tools. The only link there is a `Button.primary pill` on the right
+  opening xboxresearch.com; the Ko-fi donate link was removed.
+- Green is reserved: `Button.primary` (Connect, auto-scroll, the site link) is the only
+  filled-accent style. Everything else is `Button.secondary` - a neutral surface with a
+  border, so it does not read as disabled, and a lighter neutral on hover. Secondary
+  buttons must not turn green when hovered or the UI reads as a wall of green.
+- `assets/xpost32-logo.png` is the full-res 1495x375 master of the wordmark;
+  `app/Assets/brand/xpost32-logo.png` is the 748x188 downscale the UI loads.
+  Console photos follow the same pattern: `assets/consoles/<code>.png` (xop/xos/xox/xss/xsx)
+  and the copies the UI ships in `app/Assets/consoles/`.
+- `ViewModels/MainWindowViewModel.cs` survived a corrupted working copy by decompiling the
+  last built DLL, so some locals still carry decompiler names (`list2`, `flag2`) and the XML
+  comments are gone; behaviour is the shipped one, and the leftovers that mattered
+  (`//IL_...`, `if (1 == 0) { }`) are already removed. Rename as you touch a method, but keep
+  changes mechanical: there is no test suite to catch a restructure.
 
 ## Conventions
 

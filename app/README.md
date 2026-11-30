@@ -16,6 +16,44 @@ and reports "Failed to enter REPL". This app:
   retries, instead of reading whatever happens to be buffered;
 - disconnects without pulsing the control lines, so the board keeps running.
 
+## Window layout
+
+The window is split by **owner**, so the ESP32 side and the Xbox side never mix:
+
+- **Port bar** - port picker, *Refresh*, *Connect*. Nothing else: the console model and the
+  settings used to sit here and made one row mean three things. *Refresh* is a labelled
+  button (a bare glyph read as decoration) and exists only as a manual retry, because the
+  list now refreshes itself.
+- **ESP32 board card** (left) - live status and, once a handshake answers, model/revision,
+  firmware and build date, and OLED state. Its first line is one badge with the port and its
+  USB description ("COM5 · Silicon Labs CP210x USB to UART Bridge"), because the port picker
+  above is a COM number only; *Modelo*, *Firmware* and *Pantalla* are badges too and their
+  values stay plain text.
+  The phase chip shows what the firmware is doing right now (`boot`, `repl`, `monitor`,
+  `command`), fed by `@state` and by every `@pong`. Firmware v2 also sends a detail
+  (`guide`, `anim`, `idle`, `wait`, `codes`) and the Xbox card uses it as its one-liner
+  while the log is empty: it says whether the board is still animating, waiting for the
+  console or already receiving, instead of a generic "no codes yet". Without a session the
+  card shows an empty state instead of stale values. MAC, boot counter, reset reason and uptime are deliberately
+  not shown: they are diagnostic facts nobody acts on, and they doubled the card height.
+- **Xbox console card** (right) - the console model as five single-choice buttons (One
+  Phat/S/X, Series S/X) with the photo of the selected one beside them, plus a one-line
+  summary of the last code. Log actions (*Save log*, *Clear log*) live in the log header,
+  because that is what they act on.
+- **Log** below both cards, with its own actions, and a footer with the catalogue and app
+  version only.
+- **Help** (header) opens a scrollable guide with the wiring photos: FACET/AARDVARK pads per
+  console revision, pin pairs for the C3/S3/ESP32, the optional OLED and what the panel shows.
+
+The app also watches the port list every 2 s. When a port on an ESP32's own USB (VID
+`303A`) **appears** while it is open, it is opened and asked `hello` without any user
+action, and its identity fills the board card. Ports behind a generic USB-UART bridge
+(CP210x, CH340/CH9102, FTDI) are listed and preselected, but never probed on their own:
+those IDs are shared with unrelated hardware, so CTRL+C only leaves once you pick the port
+and press *Connect*. Ports present at start-up are not probed either (that would open
+whatever COM the machine already has); *Refresh* retries a board that failed the automatic
+handshake.
+
 ## Feature parity with the original
 
 The app now does what XboxPostcodeMonitor does (see `docs/ORIGINAL_APP.md` for the full
@@ -67,7 +105,10 @@ dotnet publish -c Release -r win-x64 --self-contained true \
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
 ```
 
-The result is `app/publish/XPost32Monitor.exe` (gitignored). The first restore pulls the
+The result is `app/publish/XPost32Monitor.exe` plus the release-named copy
+`app/publish/XPost32Monitor-<version>-win-x64.exe` (the `Publish` target renames it the same
+way `release-app.yml` does), both gitignored. Pass `-p:Version=X.Y.Z` to override the
+version the csproj hardcodes. The first restore pulls the
 win-x64 runtime pack and took ~6 min on this machine; later publishes are seconds.
 
 Requires the .NET SDK (built against 10.0.404, installed per-user in `~/.dotnet`).
@@ -97,9 +138,59 @@ SP : 0x2
 ```
 
 Flavor names are padded to three characters (`SP `, `OS `) and the timestamp is
-optional (it follows the device's `ts` setting). On connect the app sends CTRL+C,
-`version`, `config` and `post` - the same sequence the original app uses, so the
-firmware needs no changes.
+optional (it follows the device's `ts` setting).
+
+On connect the app sends CTRL+C, then `hello`. Firmware with protocol v2 answers with a
+machine block and the app goes straight to `post`:
+
+```
+@proto 2
+@dev xpost32
+@fw v0.5.1+4.g2f85312.dev
+@build 20261129
+@chip ESP32-C3 r0.4 1core
+@mac FC:1F:6D:F1:6E:20
+@boot 7
+@rst usb
+@state repl
+@uptime 12000
+@display ssd1306 128x64 present=0 ackfail=0
+@queue dropped=0
+@cfg mirror=0 portrait=0 ts=1 colors=1 sda=8 scl=9
+@end
+```
+
+A legacy board answers `Unknown command`, and the app falls back to `version`, `config`
+and `post` without waiting for a timeout, so the same binary talks to both. With v2 the
+app also sends `ping` every 3 s (three unanswered pings mean the board restarted or was
+unplugged) and `bye` on Disconnect, which returns the panel to the logo. `@pong` carries
+`<bootId> <uptimeMs> <phase>`, so the board card's phase and uptime stay current; the
+firmware additionally prints `@state <phase>` in the `hello` block and on demand with
+`state` (closed by `@end`).
+
+### Port selection
+
+The port list carries each port's USB VID:PID and instance path (read from the registry,
+no extra dependency), and the picker keeps two kinds apart:
+
+- **Native USB** (`VID 303A` - the C3's USB-Serial-JTAG and the S3's USB CDC). Those IDs
+  belong to an ESP32 and nothing else, so these are the only ports the app opens on its own.
+- **USB-UART bridges** (CP210x, CH340/CH9102, FTDI). The classic ESP32 dev boards use them,
+  and so do printers, modems and Arduinos, so they are tagged `(ESP32)` and preselected but
+  never probed: CTRL+C only leaves once you pick the port and press *Connect*.
+
+The board used last time is preselected by its instance path (stable across COM renumbering;
+remembered in `config.json` as `LastDevicePath`) and a single ESP32-family candidate is
+selected automatically; two boards are never guessed between, and a stray COM (COM1) is
+never preselected. *Connect* without a selection names the boards it can see instead of
+claiming that none is plugged in, and a selected port that is not part of the family is
+warned about before the handshake. A board plugged in while the app is open is detected by
+the 2 s watcher and connected automatically (see *Window layout*). Pressing *Disconnect*
+suppresses the automatic reconnect for that board, because closing the port reboots the C3
+and its COM disappears and returns; the notice names any other board still waiting ("to use
+another one, pick its port and press Connect"), so switching is one click away without
+unplugging anything. *Refresh* or *Connect* lifts the suppression. A board that dropped
+because it was unplugged is reconnected when it comes back.
 
 ## Verified
 
@@ -118,7 +209,12 @@ so the serial link can be checked without the GUI:
 powershell -NoProfile -ExecutionPolicy Bypass -File app/tools/handshake_check.ps1 -Port COM4
 ```
 
-It ends with `HANDSHAKE_PROMPT_OK=True` when the board answered the prompt.
+It ends with `HANDSHAKE_PROMPT_OK=True` when the board answered the prompt. Add `-Proto2`
+to also exercise `hello`, `ping`, `get cfg`, `set cfg` and `bye`:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File app/tools/handshake_check.ps1 -Port COM4 -Proto2
+```
 
 Caveat on the C3: closing the port still pulses DTR/RTS, and the USB-Serial-JTAG decodes
 that as esptool's auto-reset, so the chip reboots and runs its boot screens again (~12 s).
