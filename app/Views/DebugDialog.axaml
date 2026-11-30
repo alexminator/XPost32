@@ -14,7 +14,7 @@
         <StackPanel Orientation="Horizontal" Spacing="10">
           <NumericUpDown Value="{Binding EntryCount, Mode=TwoWay}"
                          Minimum="1" Maximum="10000" Increment="1" Width="150" />
-          <Button Content="{Binding Texts.Fill}" Click="OnFillClicked" />
+          <Button Classes="secondary" Content="{Binding Texts.Fill}" Click="OnFillClicked" />
         </StackPanel>
 
         <TextBlock Classes="section" Text="{Binding Texts.DecodeStandalone}" Margin="0,10,0,0" />
@@ -29,8 +29,8 @@
           </ComboBox.ItemTemplate>
         </ComboBox>
         <TextBox Text="{Binding CodeInput, Mode=TwoWay}" Watermark="0x0000" />
-        <Button Content="{Binding Texts.Decode}" HorizontalAlignment="Right"
-                Click="OnDecodeClicked" />
+        <Button Classes="secondary" Content="{Binding Texts.Decode}"
+                HorizontalAlignment="Right" Click="OnDecodeClicked" />
 
         <TextBlock Classes="section" Text="{Binding Texts.Result}" Margin="0,10,0,0" />
         <Border BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1"

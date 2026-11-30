@@ -29,6 +29,13 @@ public sealed class AppConfiguration
     /// <summary>es-ES | en-US | pt-BR. Applied at startup, so changing it needs a restart.</summary>
     public string Language { get; set; } = "es-ES";
 
+    /// <summary>
+    /// USB instance path (USB\VID_303A&amp;PID_1001\...) of the last board we talked
+    /// to. Windows renumbers COM ports when a device moves to another port, but the
+    /// instance path stays, so this is what lets the app preselect the same board.
+    /// </summary>
+    public string LastDevicePath { get; set; } = string.Empty;
+
     public static string NormalizeDescriptionMode(string? mode) => mode switch
     {
         "Inline" => "Inline",

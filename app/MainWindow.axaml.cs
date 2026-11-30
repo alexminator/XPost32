@@ -35,6 +35,7 @@ public partial class MainWindow : Window
         RefreshButton.Click += (_, _) => _viewModel.RefreshPorts();
         ConnectButton.Click += OnConnectClicked;
         SettingsButton.Click += OnSettingsClicked;
+        HelpButton.Click += (_, _) => new HelpDialog(_viewModel.Texts).ShowDialog(this);
         SaveLogButton.Click += async (_, _) => await _viewModel.SaveLogAsync();
         ClearLogButton.Click += (_, _) => _viewModel.ClearLog();
         AutoScrollButton.Click += OnAutoScrollClicked;
@@ -126,14 +127,11 @@ public partial class MainWindow : Window
         _logScroller?.ScrollToEnd();
     }
 
-    private void OnAppVersionPressed(object? sender, PointerPressedEventArgs e) =>
+    private void OnAppVersionPressed(object? sender, RoutedEventArgs e) =>
         _viewModel.IncrementVersionClicks();
 
     private void OnSiteClicked(object? sender, RoutedEventArgs e) =>
         OpenUrl("https://xboxresearch.com");
-
-    private void OnDonateClicked(object? sender, RoutedEventArgs e) =>
-        OpenUrl("https://ko-fi.com/tuxuser");
 
     private static void OpenUrl(string url)
     {

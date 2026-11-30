@@ -19,9 +19,16 @@
           <SolidColorBrush x:Key="AppAccentHoverBrush">#159215</SolidColorBrush>
           <SolidColorBrush x:Key="AppAccentTextBrush">#6fdd6f</SolidColorBrush>
           <SolidColorBrush x:Key="AppAccentSoftBrush">#1d3a22</SolidColorBrush>
+          <!-- Secondary buttons: neutral surfaces with a green undertone. They must not
+               borrow the accent - a screen full of green reads as one green blob. -->
+          <SolidColorBrush x:Key="AppButtonBrush">#1b241e</SolidColorBrush>
+          <SolidColorBrush x:Key="AppButtonHoverBrush">#27342b</SolidColorBrush>
           <SolidColorBrush x:Key="SeverityInfoBrush">#e7f1e9</SolidColorBrush>
+          <!-- Header notice colours: blue info, amber warning, red error. Kept apart
+               from the log's brushes because the notice badge needs a saturated fill. -->
+          <SolidColorBrush x:Key="SeverityInfoAccentBrush">#4DA3FF</SolidColorBrush>
           <SolidColorBrush x:Key="SeverityWarningBrush">#FFA500</SolidColorBrush>
-          <SolidColorBrush x:Key="SeverityErrorBrush">#FF6B6B</SolidColorBrush>
+          <SolidColorBrush x:Key="SeverityErrorBrush">#FF5A5A</SolidColorBrush>
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Dark">
@@ -37,13 +44,16 @@
           <SolidColorBrush x:Key="AppAccentHoverBrush">#159215</SolidColorBrush>
           <SolidColorBrush x:Key="AppAccentTextBrush">#6fdd6f</SolidColorBrush>
           <SolidColorBrush x:Key="AppAccentSoftBrush">#1d3a22</SolidColorBrush>
+          <SolidColorBrush x:Key="AppButtonBrush">#1b241e</SolidColorBrush>
+          <SolidColorBrush x:Key="AppButtonHoverBrush">#27342b</SolidColorBrush>
           <SolidColorBrush x:Key="SeverityInfoBrush">#e7f1e9</SolidColorBrush>
+          <SolidColorBrush x:Key="SeverityInfoAccentBrush">#4DA3FF</SolidColorBrush>
           <SolidColorBrush x:Key="SeverityWarningBrush">#FFA500</SolidColorBrush>
-          <SolidColorBrush x:Key="SeverityErrorBrush">#FF6B6B</SolidColorBrush>
+          <SolidColorBrush x:Key="SeverityErrorBrush">#FF5A5A</SolidColorBrush>
         </ResourceDictionary>
 
         <!-- Light theme stays green-tinted instead of white: a plain white panel next
-             to the Xbox-green banner looks like two different apps. -->
+             to the green accents looks like two different apps. -->
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="AppBackgroundBrush">#edf4ed</SolidColorBrush>
           <SolidColorBrush x:Key="AppPanelBrush">#fafdf9</SolidColorBrush>
@@ -57,7 +67,11 @@
           <SolidColorBrush x:Key="AppAccentHoverBrush">#0c650c</SolidColorBrush>
           <SolidColorBrush x:Key="AppAccentTextBrush">#0b6b0b</SolidColorBrush>
           <SolidColorBrush x:Key="AppAccentSoftBrush">#dcedd9</SolidColorBrush>
+          <SolidColorBrush x:Key="AppButtonBrush">#f2f7f1</SolidColorBrush>
+          <SolidColorBrush x:Key="AppButtonHoverBrush">#e0ebdf</SolidColorBrush>
           <SolidColorBrush x:Key="SeverityInfoBrush">#16231a</SolidColorBrush>
+          <!-- Darker on the light theme so the coloured text and badge stay readable. -->
+          <SolidColorBrush x:Key="SeverityInfoAccentBrush">#1D5FBF</SolidColorBrush>
           <SolidColorBrush x:Key="SeverityWarningBrush">#8a5200</SolidColorBrush>
           <SolidColorBrush x:Key="SeverityErrorBrush">#b3261e</SolidColorBrush>
         </ResourceDictionary>
@@ -73,6 +87,11 @@
       <Setter Property="FontFamily" Value="Segoe UI, Inter, sans-serif" />
     </Style>
 
+    <Style Selector="Button">
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="12,5" />
+    </Style>
+
     <Style Selector="Border.panel">
       <Setter Property="Background" Value="{DynamicResource AppPanelBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
@@ -81,46 +100,132 @@
       <Setter Property="Padding" Value="12" />
     </Style>
 
-    <!-- Header band: Xbox green in both themes, so the brand reads the same
-         whichever variant the user picked. -->
-    <Style Selector="Border.banner">
-      <Setter Property="CornerRadius" Value="12" />
-      <Setter Property="Padding" Value="18,14" />
-      <Setter Property="Background">
-        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-          <GradientStop Color="#107c10" Offset="0" />
-          <GradientStop Color="#0a4d0a" Offset="1" />
-        </LinearGradientBrush>
-      </Setter>
+    <!-- Header: no colour band. The wordmark's baked palette sits better straight on the
+         app background, so the header is neutral and a hairline separates it from the
+         controls instead of the old Xbox-green gradient. -->
+    <Style Selector="Border.header">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="Padding" Value="2,0,2,12" />
     </Style>
 
-    <Style Selector="TextBlock.bannerTitle">
-      <Setter Property="FontSize" Value="22" />
+    <Style Selector="Border.divider">
+      <Setter Property="Width" Value="1" />
+      <Setter Property="Background" Value="{DynamicResource AppBorderBrush}" />
+      <Setter Property="Margin" Value="0,6" />
+    </Style>
+
+    <Style Selector="TextBlock.headerTitle">
+      <Setter Property="FontSize" Value="20" />
       <Setter Property="FontWeight" Value="Bold" />
-      <Setter Property="Foreground" Value="White" />
+      <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
     </Style>
 
-    <Style Selector="TextBlock.bannerSubtitle">
-      <Setter Property="Foreground" Value="#d7f0d7" />
+    <Style Selector="TextBlock.headerSubtitle">
+      <Setter Property="Foreground" Value="{DynamicResource AppMutedBrush}" />
       <Setter Property="FontSize" Value="12" />
     </Style>
 
-    <Style Selector="Border.badge">
-      <Setter Property="Background" Value="#1c3d1c" />
-      <Setter Property="BorderBrush" Value="#3f7a3f" />
+    <!-- The app's notice in the header. Info is blue, a warning amber and an error red,
+         with a matching badge so the level reads before the sentence does. -->
+    <Style Selector="TextBlock.notice">
+      <Setter Property="Foreground" Value="{DynamicResource SeverityInfoAccentBrush}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="LineHeight" Value="17" />
+    </Style>
+
+    <Style Selector="TextBlock.notice.notice-warning">
+      <Setter Property="Foreground" Value="{DynamicResource SeverityWarningBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style Selector="TextBlock.notice.notice-error">
+      <Setter Property="Foreground" Value="{DynamicResource SeverityErrorBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <!-- Severity badge: a small filled circle with i / ! / x. Its fill is the same
+         colour as the line it introduces, so the level survives a quick glance. -->
+    <Style Selector="Border.noticeIcon">
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Background" Value="{DynamicResource SeverityInfoAccentBrush}" />
+    </Style>
+
+    <Style Selector="Border.noticeIcon.noticeIcon-warning">
+      <Setter Property="Background" Value="{DynamicResource SeverityWarningBrush}" />
+    </Style>
+
+    <Style Selector="Border.noticeIcon.noticeIcon-error">
+      <Setter Property="Background" Value="{DynamicResource SeverityErrorBrush}" />
+    </Style>
+
+    <Style Selector="TextBlock.noticeIconGlyph">
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- Footer tags: the pill sits on the *label* (firmware / catalogue / app), never on the
+         value. Labels are fixed-width so the tag row stays aligned, while values change
+         length (a full timestamp, "not connected") and would stretch the pill with them. -->
+    <Style Selector="Border.tag">
+      <Setter Property="Background" Value="{DynamicResource AppAccentSoftBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="10" />
       <Setter Property="Padding" Value="9,3" />
+      <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
-    <Style Selector="Border.badge TextBlock">
-      <Setter Property="Foreground" Value="#c8f0c8" />
+    <Style Selector="Border.tag TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource AppAccentTextBrush}" />
       <Setter Property="FontSize" Value="12" />
     </Style>
 
-    <Style Selector="Button">
-      <Setter Property="CornerRadius" Value="6" />
-      <Setter Property="Padding" Value="12,5" />
+    <!-- Fixed value slot of the board card: a darker inset that reads as an empty
+         field before a session fills it, so connecting never reflows the card. -->
+    <Style Selector="Border.fieldSlot">
+      <Setter Property="Background" Value="{DynamicResource AppPanelAltBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="10,3" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <Style Selector="Border.fieldSlot TextBlock">
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- Same tag as a button: the app version doubles as the debug-tools unlock. -->
+    <Style Selector="Button.tag">
+      <Setter Property="Foreground" Value="{DynamicResource AppAccentTextBrush}" />
+      <Setter Property="Background" Value="{DynamicResource AppAccentSoftBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="9,3" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+
+    <Style Selector="Button.tag TextBlock">
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+
+    <!-- Hover lights the outline rather than filling the pill: a solid green flash under
+         light-green text is unreadable, and this keeps the rest state calm. -->
+    <Style Selector="Button.tag:pointerover /template/ ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource AppAccentTextBrush}" />
+    </Style>
+
+    <Style Selector="Button.tag:pressed /template/ ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource AppAccentTextBrush}" />
     </Style>
 
     <Style Selector="Button.primary">
@@ -139,17 +244,39 @@
       <Setter Property="TextElement.Foreground" Value="White" />
     </Style>
 
+    <!-- Secondary actions stay neutral: only the Xbox green of `primary` marks the actions
+         that talk to the console or leave the app. The explicit surface and border keep them
+         from reading as disabled, and the hover is a lighter neutral - never the accent. -->
+    <Style Selector="Button.secondary">
+      <Setter Property="Background" Value="{DynamicResource AppButtonBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+
+    <Style Selector="Button.secondary:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AppButtonHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+      <Setter Property="TextElement.Foreground" Value="{DynamicResource AppTextBrush}" />
+    </Style>
+
+    <Style Selector="Button.secondary:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AppButtonHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+      <Setter Property="TextElement.Foreground" Value="{DynamicResource AppTextBrush}" />
+    </Style>
+
+    <Style Selector="Button.icon">
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="MinWidth" Value="38" />
+      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
     <Style Selector="Button.pill">
       <Setter Property="CornerRadius" Value="14" />
       <Setter Property="Padding" Value="14,5" />
-    </Style>
-
-    <Style Selector="Button.link">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="Foreground" Value="{DynamicResource AppAccentTextBrush}" />
-      <Setter Property="Cursor" Value="Hand" />
     </Style>
 
     <Style Selector="TextBlock.muted">
@@ -159,6 +286,101 @@
     <Style Selector="TextBlock.section">
       <Setter Property="FontWeight" Value="Bold" />
       <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+    </Style>
+
+    <!-- Board card fields: a small muted label over the value, so the card can be
+         read as a data sheet instead of a sentence. -->
+    <Style Selector="StackPanel.field">
+      <Setter Property="Margin" Value="0,0,12,6" />
+      <Setter Property="Spacing" Value="1" />
+    </Style>
+
+    <Style Selector="TextBlock.fieldLabel">
+      <Setter Property="Foreground" Value="{DynamicResource AppMutedBrush}" />
+      <Setter Property="FontSize" Value="11" />
+    </Style>
+
+    <Style Selector="TextBlock.fieldValue">
+      <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+      <Setter Property="FontFamily" Value="Consolas,Menlo,Monospace" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+
+    <!-- Phase chip: what the firmware is doing right now. -->
+    <Style Selector="TextBlock.phase">
+      <Setter Property="Foreground" Value="{DynamicResource AppAccentTextBrush}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style Selector="TextBlock.helpTitle">
+      <Setter Property="FontSize" Value="20" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+    </Style>
+
+    <Style Selector="TextBlock.helpSection">
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="{DynamicResource AppAccentTextBrush}" />
+    </Style>
+
+    <Style Selector="TextBlock.body">
+      <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="LineHeight" Value="19" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+
+    <!-- Console model picker: five buttons, one active, instead of a drop-down. The
+         list is chrome-free; the selected row carries the accent so "which console"
+         is readable at a glance from across the bench. -->
+    <Style Selector="ListBox.segmented">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+
+    <Style Selector="ListBox.segmented ListBoxItem">
+      <Setter Property="Background" Value="{DynamicResource AppButtonBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="MinWidth" Value="136" />
+    </Style>
+
+    <Style Selector="ListBox.segmented ListBoxItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AppButtonHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+    </Style>
+
+    <Style Selector="ListBox.segmented ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AppAccentBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppAccentTextBrush}" />
+      <Setter Property="TextElement.Foreground" Value="White" />
+    </Style>
+
+    <!-- Photo of the selected console: a soft inset so a white/transparent cut-out
+         does not float on the card without a frame. -->
+    <Style Selector="Border.consoleThumb">
+      <Setter Property="Background" Value="{DynamicResource AppPanelAltBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="6" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <Style Selector="Border.helpPhoto">
+      <Setter Property="Background" Value="{DynamicResource AppPanelAltBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="ClipToBounds" Value="True" />
+      <Setter Property="Padding" Value="4" />
     </Style>
 
     <Style Selector="TextBlock.logMono">

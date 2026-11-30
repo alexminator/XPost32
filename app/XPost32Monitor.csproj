@@ -10,10 +10,29 @@
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
     <AssemblyName>XPost32Monitor</AssemblyName>
     <RootNamespace>XPost32Monitor</RootNamespace>
+    <!-- Explorer/taskbar icon of the exe; the window icons are set in XAML. -->
+    <ApplicationIcon>Assets/icons/favicon.ico</ApplicationIcon>
     <!-- Shown in the title/footer and compared against GitHub tags for update checks;
          the release workflow overrides it with the pushed tag. -->
-    <Version>0.6.0</Version>
+    <Version>0.6.1</Version>
   </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets/**" />
+  </ItemGroup>
+
+  <!-- A release asset is named XPost32Monitor-<version>-<rid>.exe, which used to be a
+       copy step in release-app.yml only, so a local publish produced a nameless
+       XPost32Monitor.exe. Doing it here keeps both identical. -->
+  <Target Name="NamePublishedExeAfterVersion" AfterTargets="Publish"
+          Condition="'$(RuntimeIdentifier)' != ''">
+    <PropertyGroup>
+      <_VersionedExe>$(PublishDir)$(AssemblyName)-$(Version)-$(RuntimeIdentifier).exe</_VersionedExe>
+    </PropertyGroup>
+    <Copy SourceFiles="$(PublishDir)$(AssemblyName).exe" DestinationFiles="$(_VersionedExe)"
+          Condition="Exists('$(PublishDir)$(AssemblyName).exe')" />
+    <Message Importance="high" Text="Versioned exe: $(_VersionedExe)" />
+  </Target>
 
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.3.23" />

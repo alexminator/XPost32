@@ -1,0 +1,51 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="XPost32Monitor.Views.HelpDialog"
+        Title="{Binding HelpTitle}"
+        Width="820" Height="720" MinWidth="620" MinHeight="480"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource AppBackgroundBrush}">
+
+  <DockPanel Margin="18">
+
+    <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto" Margin="0,14,0,0">
+      <TextBlock Text="{Binding HelpCredits}" Classes="muted" VerticalAlignment="Center" />
+      <Button Grid.Column="1" Classes="primary" Content="{Binding Close}" Click="OnCloseClicked" />
+    </Grid>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+      <StackPanel Spacing="10">
+        <TextBlock Text="{Binding HelpTitle}" Classes="helpTitle" />
+        <TextBlock Text="{Binding HelpIntro}" Classes="body" />
+
+        <TextBlock Text="{Binding HelpWiringTitle}" Classes="helpSection" Margin="0,8,0,0" />
+        <TextBlock Text="{Binding HelpWiringBody}" Classes="body" />
+        <Border Classes="helpPhoto">
+          <Image Source="avares://XPost32Monitor/Assets/help/facet-pads.jpg"
+                 Stretch="Uniform" MaxHeight="260" HorizontalAlignment="Center" />
+        </Border>
+
+        <TextBlock Text="{Binding HelpStepsTitle}" Classes="helpSection" Margin="0,8,0,0" />
+        <TextBlock Text="{Binding HelpStepsBody}" Classes="body" />
+
+        <TextBlock Text="{Binding HelpPanelTitle}" Classes="helpSection" Margin="0,8,0,0" />
+        <TextBlock Text="{Binding HelpPanelBody}" Classes="body" />
+        <Border Classes="helpPhoto">
+          <Image Source="avares://XPost32Monitor/Assets/help/panel.jpg"
+                 Stretch="Uniform" MaxHeight="220" HorizontalAlignment="Center" />
+        </Border>
+
+        <TextBlock Text="{Binding HelpOledTitle}" Classes="helpSection" Margin="0,8,0,0" />
+        <TextBlock Text="{Binding HelpOledBody}" Classes="body" />
+        <Border Classes="helpPhoto">
+          <Image Source="avares://XPost32Monitor/Assets/help/ssd1306.jpg"
+                 Stretch="Uniform" MaxHeight="200" HorizontalAlignment="Center" />
+        </Border>
+
+        <Border Classes="panel" Margin="0,6,0,0">
+          <TextBlock Text="{Binding HelpNote}" Classes="body" />
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</Window>

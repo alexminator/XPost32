@@ -65,12 +65,59 @@ public sealed class ReleaseDefinition
     public string html_url { get; set; } = string.Empty;
 }
 
-/// <summary>A serial port with the friendly name Windows gives it, when available.</summary>
-public sealed record PortInfo(string Name, string? Description)
+/// <summary>
+/// A serial port with the friendly name Windows gives it and, when the registry
+/// exposes it, the USB identity behind it.
+/// </summary>
+public sealed record PortInfo(
+    string Name,
+    string? Description,
+    string? Vid = null,
+    string? Pid = null,
+    string? DevicePath = null)
 {
+    // The chip's own USB endpoints. These belong to an ESP32 and nothing else, so these
+    // are the only ports the app may handshake on its own.
+    private static readonly HashSet<string> NativeIds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "303A:1001", // ESP32-C3/S3 USB-Serial-JTAG
+        "303A:0002", // ESP32-S3 native USB CDC
+    };
+
+    // USB-UART bridges the classic ESP32 dev boards ship with - and a printer, a
+    // modem or an Arduino just as easily. Recognised for the picker and the notices,
+    // never probed automatically: sending CTRL+C to an arbitrary port is not
+    // acceptable, and a bridge ID proves nothing about the device behind it.
+    private static readonly HashSet<string> BridgeIds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "10C4:EA60", // CP210x
+        "1A86:7523", // CH340
+        "1A86:55D4", // CH9102
+        "0403:6001", // FTDI
+    };
+
     public override string ToString() => Name;
 
-    public string DisplayText => string.IsNullOrWhiteSpace(Description)
-        ? Name
-        : $"{Name} - {Description}";
+    private bool HasId(HashSet<string> ids) =>
+        Vid is not null && Pid is not null && ids.Contains($"{Vid}:{Pid}");
+
+    /// <summary>True for an ESP32's own USB port: the only kind safe to auto-handshake.</summary>
+    public bool IsEsp32 => HasId(NativeIds);
+
+    /// <summary>True for an ESP32 dev board behind a generic USB-UART bridge.</summary>
+    public bool IsUsbBridge => HasId(BridgeIds);
+
+    /// <summary>Either kind of port this app can talk to.</summary>
+    public bool IsEspFamily => IsEsp32 || IsUsbBridge;
+
+    public string DisplayText
+    {
+        get
+        {
+            var text = string.IsNullOrWhiteSpace(Description) ? Name : $"{Name} - {Description}";
+            return IsEspFamily && !text.Contains("(ESP32)", StringComparison.OrdinalIgnoreCase)
+                ? $"{text} (ESP32)"
+                : text;
+        }
+    }
 }

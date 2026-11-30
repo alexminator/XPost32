@@ -20,6 +20,12 @@ public sealed record ConsoleModel(ConsoleType Type, string Code, string DisplayN
 {
     public override string ToString() => DisplayName;
 
+    /// <summary>
+    /// Photo shown next to the model buttons, one per CSV code (Assets/consoles/xop.png...).
+    /// The name follows the code so a new catalogue entry only needs the file next to it.
+    /// </summary>
+    public string ImageUri => $"avares://XPost32Monitor/Assets/consoles/{Code.ToLowerInvariant()}.png";
+
     public static readonly ConsoleModel[] All =
     [
         new(ConsoleType.XboxOnePhat, "XOP", "Xbox One (Phat)"),

@@ -1,9 +1,20 @@
+using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
+using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using XPost32Monitor.Localization;
@@ -13,611 +24,1120 @@ using XPost32Monitor.Views;
 
 namespace XPost32Monitor.ViewModels;
 
-/// <summary>
-/// Connection state, the decoded log and the catalogue lifecycle. Serial events arrive on
-/// a reader thread, so every change is marshalled to the UI thread before touching the
-/// observable collections.
-/// </summary>
 public sealed class MainWindowViewModel : INotifyPropertyChanged
 {
-    // A POST run is a few hundred codes; the caps only stop a forgotten session from
-    // growing without bound.
-    private const int MaxEntries = 5000;
-    private const int MaxRawLines = 20000;
-
-    private readonly SerialMonitor _monitor = new();
-    private readonly ConfigurationService _configuration;
-    private readonly MetadataService _metadata;
-    private readonly CodeDecoder _decoder;
-    private readonly UpdateChecker _updates = new();
-
-    private Window? _owner;
-    private IStorageProvider? _storageProvider;
-    private PortInfo? _selectedPort;
-    private ConsoleModel _selectedConsole = ConsoleModel.All[0];
-    private LogEntry? _selectedLogEntry;
-    private string _status = string.Empty;
-    private string _firmwareVersion = string.Empty;
-    private string _buildDate = string.Empty;
-    private string _lastConnectedFirmware = string.Empty;
-    private string _metadataLastUpdate = string.Empty;
-    private bool _isConnected;
-    private bool _isDebugUnlocked;
-    private bool _showTimestamps;
-    private string _descriptionDisplayMode = "NewLine";
-    private int _versionClicks;
-
-    public MainWindowViewModel(ConfigurationService configuration, Texts texts)
-    {
-        _configuration = configuration;
-        _metadata = new MetadataService(_configuration);
-        _decoder = new CodeDecoder(_metadata);
-
-        Texts = texts;
-
-        _status = Texts.StatusReady;
-        _firmwareVersion = Texts.NotConnected;
-        _metadataLastUpdate = Texts.Never;
-        _showTimestamps = _configuration.Config.ShowTimestamps;
-        _descriptionDisplayMode = AppConfiguration.NormalizeDescriptionMode(
-            _configuration.Config.DescriptionDisplayMode);
-
-        var version = Assembly.GetExecutingAssembly().GetName().Version;
-        AppVersion = version is null ? "0.0.0" : version.ToString(3);
-
-        _monitor.LineReceived += line => Dispatcher.UIThread.Post(() => OnLine(line));
-        _monitor.StatusChanged += text => Dispatcher.UIThread.Post(() => OnStatus(text));
-        _monitor.Disconnected += () => Dispatcher.UIThread.Post(OnDisconnected);
-        _monitor.DeviceStateChanged += () => Dispatcher.UIThread.Post(OnDeviceStateChanged);
-
-        Entries.CollectionChanged += (_, _) => OnPropertyChanged(nameof(CodeCountText));
-
-        RefreshPorts();
-    }
-
-    public Texts Texts { get; }
-
-    public ConfigurationService Configuration => _configuration;
-
-    public string AppVersion { get; }
-
-    // The footer is easy to miss and the window title is where Windows users look first.
-    public string WindowTitle => $"{Texts.AppTitle} {AppVersion}";
-
-    public ObservableCollection<PortInfo> Ports { get; } = [];
-
-    public IReadOnlyList<ConsoleModel> ConsoleModels => ConsoleModel.All;
-
-    public ObservableCollection<LogEntry> Entries { get; } = [];
-
-    /// <summary>Everything the firmware printed, for the raw section of the saved log.</summary>
-    public ObservableCollection<string> RawLines { get; } = [];
-
-    public IStorageProvider? StorageProvider
-    {
-        get => _storageProvider;
-        set => _storageProvider = value;
-    }
-
-    public PortInfo? SelectedPort
-    {
-        get => _selectedPort;
-        set
-        {
-            if (SetField(ref _selectedPort, value))
-            {
-                OnPropertyChanged(nameof(CanToggleConnection));
-            }
-        }
-    }
-
-    public ConsoleModel SelectedConsoleModel
-    {
-        get => _selectedConsole;
-        set => SetField(ref _selectedConsole, value ?? ConsoleModel.All[0]);
-    }
-
-    public bool IsConnected
-    {
-        get => _isConnected;
-        private set
-        {
-            if (SetField(ref _isConnected, value))
-            {
-                OnPropertyChanged(nameof(ConnectionLabel));
-                OnPropertyChanged(nameof(CanToggleConnection));
-            }
-        }
-    }
-
-    public bool CanToggleConnection => IsConnected || SelectedPort is not null;
-
-    public string ConnectionLabel => IsConnected ? Texts.Disconnect : Texts.Connect;
-
-    public string Status
-    {
-        get => _status;
-        private set => SetField(ref _status, value);
-    }
-
-    public string FirmwareVersion
-    {
-        get => _firmwareVersion;
-        private set => SetField(ref _firmwareVersion, value);
-    }
-
-    public string BuildDate
-    {
-        get => _buildDate;
-        private set => SetField(ref _buildDate, value);
-    }
-
-    public string MetadataLastUpdate
-    {
-        get => _metadataLastUpdate;
-        private set => SetField(ref _metadataLastUpdate, value);
-    }
-
-    public string CodeCountText => $"{Entries.Count} {Texts.Codes}";
-
-    public bool IsDebugUnlocked
-    {
-        get => _isDebugUnlocked;
-        private set => SetField(ref _isDebugUnlocked, value);
-    }
-
-    public bool ShowTimestamps
-    {
-        get => _showTimestamps;
-        private set => SetField(ref _showTimestamps, value);
-    }
-
-    public LogEntry? SelectedLogEntry
-    {
-        get => _selectedLogEntry;
-        set
-        {
-            if (ReferenceEquals(_selectedLogEntry, value))
-            {
-                return;
-            }
-
-            if (_selectedLogEntry is not null)
-            {
-                _selectedLogEntry.IsSelected = false;
-            }
-
-            _selectedLogEntry = value;
-
-            if (_selectedLogEntry is not null)
-            {
-                _selectedLogEntry.IsSelected = true;
-            }
-
-            OnPropertyChanged();
-        }
-    }
-
-    /// <summary>Inline | NewLine | BottomPanel.</summary>
-    public string DescriptionDisplayMode
-    {
-        get => _descriptionDisplayMode;
-        private set
-        {
-            if (SetField(ref _descriptionDisplayMode, value))
-            {
-                OnPropertyChanged(nameof(IsDescriptionInlineMode));
-                OnPropertyChanged(nameof(IsDescriptionNewLineMode));
-                OnPropertyChanged(nameof(IsDescriptionBottomPanelMode));
-            }
-        }
-    }
-
-    public bool IsDescriptionInlineMode => DescriptionDisplayMode == "Inline";
-
-    public bool IsDescriptionNewLineMode => DescriptionDisplayMode == "NewLine";
-
-    public bool IsDescriptionBottomPanelMode => DescriptionDisplayMode == "BottomPanel";
-
-    public void RefreshPorts()
-    {
-        var previous = SelectedPort?.Name;
-        var available = SerialMonitor.GetPorts();
-
-        Ports.Clear();
-        foreach (var port in available)
-        {
-            Ports.Add(port);
-        }
-
-        SelectedPort = Ports.FirstOrDefault(p =>
-                           string.Equals(p.Name, previous, StringComparison.OrdinalIgnoreCase))
-                       ?? Ports.FirstOrDefault();
-
-        if (Ports.Count == 0)
-        {
-            Status = Texts.StatusNoPorts;
-        }
-        else if (!IsConnected && Status == Texts.StatusNoPorts)
-        {
-            Status = Texts.StatusReady;
-        }
-
-        OnPropertyChanged(nameof(CanToggleConnection));
-    }
-
-    /// <summary>Called by the window once its StorageProvider exists.</summary>
-    public async Task OnLoadedAsync(Window owner, IStorageProvider storageProvider)
-    {
-        _owner = owner;
-        _storageProvider = storageProvider;
-
-        await RefreshCatalogueAsync(interactive: true, updateIfAvailable: true);
-
-        if (_configuration.Config.CheckForAppUpdates)
-        {
-            var update = await _updates.GetAppUpdateAsync(AppVersion);
-            if (update is not null)
-            {
-                await MessageDialog.ShowLinkAsync(
-                    owner,
-                    Texts.Warning,
-                    $"{Texts.NewAppRelease}\n\n{Texts.InstalledVersion}: v{AppVersion}\n{Texts.LatestVersion}: v{update.Version}",
-                    Texts.Ok,
-                    $"{Texts.Download} v{update.Version}",
-                    update.Url);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Loads the catalogue from disk, offers the download when the remote index is newer,
-    /// then parses the CSVs. Failures are reported in the status bar and as a dialog only
-    /// when the user asked for the update.
-    /// </summary>
-    public async Task<bool> RefreshCatalogueAsync(bool interactive, bool updateIfAvailable)
-    {
-        var hadLocal = _metadata.TryLoadLocal();
-        var updated = false;
-
-        if (_configuration.Config.CheckForCodeUpdates)
-        {
-            var available = await _metadata.CheckForUpdatesAsync();
-
-            if (available && updateIfAvailable)
-            {
-                var download = !interactive ||
-                               await MessageDialog.AskAsync(
-                                   _owner, Texts.NewMetadataTitle, Texts.NewMetadataText, Texts.Yes, Texts.Cancel);
-
-                if (download)
-                {
-                    try
-                    {
-                        await _metadata.UpdateAsync();
-                        updated = true;
-                    }
-                    catch (Exception ex)
-                    {
-                        if (interactive)
-                        {
-                            await MessageDialog.ShowAsync(
-                                _owner, Texts.Error, $"{Texts.MetadataUpdateFailed}\n{ex.Message}", Texts.Ok);
-                        }
-                        else
-                        {
-                            Status = $"{Texts.MetadataUpdateFailed}: {ex.Message}";
-                        }
-                    }
-                }
-            }
-        }
-
-        try
-        {
-            await _metadata.LoadDefinitionsAsync();
-            _metadata.TryLoadLocal();
-        }
-        catch (Exception ex)
-        {
-            var reason = hadLocal ? Texts.MetadataLoadFailed : Texts.LocalMetadataMissing;
-
-            if (interactive)
-            {
-                await MessageDialog.ShowAsync(_owner, Texts.Warning, $"{reason}\n{ex.Message}", Texts.Ok);
-            }
-            else
-            {
-                Status = reason;
-            }
-        }
-
-        RefreshMetadataTimestamp();
-        return updated;
-    }
-
-    private void RefreshMetadataTimestamp() =>
-        MetadataLastUpdate = _metadata.LastUpdate?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")
-                             ?? Texts.Never;
-
-    public async Task ToggleConnectionAsync()
-    {
-        if (IsConnected)
-        {
-            _monitor.Disconnect();
-            IsConnected = false;
-            Status = Texts.StatusDisconnected;
-            return;
-        }
-
-        if (SelectedPort is null)
-        {
-            Status = Texts.NoPortSelected;
-            return;
-        }
-
-        Status = Texts.StatusConnecting;
-        IsConnected = await _monitor.ConnectAsync(SelectedPort.Name);
-
-        if (IsConnected)
-        {
-            Status = Texts.StatusMonitoring;
-            await CheckFirmwareUpdateAsync();
-        }
-        else if (Status == Texts.StatusConnecting)
-        {
-            Status = Texts.ConnectionFailed;
-        }
-    }
-
-    private async Task CheckFirmwareUpdateAsync()
-    {
-        if (!_configuration.Config.CheckForFwUpdates ||
-            string.IsNullOrWhiteSpace(_monitor.FirmwareVersion))
-        {
-            return;
-        }
-
-        var update = await _updates.GetFirmwareUpdateAsync(_monitor.FirmwareVersion);
-        if (update is not null)
-        {
-            await MessageDialog.ShowLinkAsync(
-                _owner,
-                Texts.Warning,
-                $"{Texts.NewFirmwareRelease}\n\n{Texts.InstalledVersion}: {_monitor.FirmwareVersion}\n{Texts.LatestVersion}: v{update.Version}",
-                Texts.Ok,
-                $"{Texts.Download} v{update.Version}",
-                update.Url);
-        }
-    }
-
-    public void ClearLog()
-    {
-        Entries.Clear();
-        RawLines.Clear();
-        SelectedLogEntry = null;
-    }
-
-    public void ApplySettings()
-    {
-        ShowTimestamps = _configuration.Config.ShowTimestamps;
-        DescriptionDisplayMode = AppConfiguration.NormalizeDescriptionMode(
-            _configuration.Config.DescriptionDisplayMode);
-    }
-
-    public void IncrementVersionClicks()
-    {
-        if (IsDebugUnlocked)
-        {
-            return;
-        }
-
-        if (++_versionClicks >= 5)
-        {
-            IsDebugUnlocked = true;
-        }
-    }
-
-    public void ShowDebugDialog()
-    {
-        if (_owner is null)
-        {
-            return;
-        }
-
-        var dialog = new DebugDialog
-        {
-            DataContext = new DebugDialogViewModel(Texts, RawLines, Entries, _decoder, ConsoleModels),
-        };
-        dialog.ShowDialog(_owner);
-    }
-
-    public void Shutdown() => _monitor.Dispose();
-
-    public async Task SaveLogAsync()
-    {
-        if (_storageProvider is null)
-        {
-            return;
-        }
-
-        var file = await _storageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-        {
-            Title = Texts.SaveLogTitle,
-            DefaultExtension = "log",
-            SuggestedFileName =
-                $"POST_{SelectedConsoleModel.Code}_{DateTime.Now:yyyyMMdd-HHmmss}_{AppVersion}.log",
-            FileTypeChoices =
-            [
-                new FilePickerFileType(Texts.LogFileType) { Patterns = ["*.log"] },
-            ],
-        });
-
-        if (file is null)
-        {
-            return;
-        }
-
-        try
-        {
-            await File.WriteAllTextAsync(file.Path.LocalPath, BuildLog());
-            Status = Texts.StatusReady;
-        }
-        catch (Exception ex)
-        {
-            await MessageDialog.ShowAsync(
-                _owner, Texts.Error, $"{Texts.SaveLogFailed}\n{ex.Message}", Texts.Ok);
-        }
-    }
-
-    /// <summary>Same three-section layout the original writes (raw + decoded + metadata).</summary>
-    public string BuildLog()
-    {
-        var builder = new StringBuilder();
-
-        builder.AppendLine("=== Metadata ===");
-        builder.AppendLine($"Console Type: {SelectedConsoleModel.DisplayName}");
-        builder.AppendLine($"Pico Firmware: {_lastConnectedFirmware}");
-        builder.AppendLine($"Metadata Update: {MetadataLastUpdate}");
-        builder.AppendLine($"App Version: {AppVersion}");
-        builder.AppendLine();
-
-        builder.AppendLine("=== Raw Log ===");
-        foreach (var line in RawLines)
-        {
-            builder.AppendLine(line.Trim());
-        }
-
-        builder.AppendLine();
-
-        builder.AppendLine("=== Decoded Log ===");
-        foreach (var entry in Entries)
-        {
-            builder.AppendLine(entry.FormattedWithTimestamp);
-        }
-
-        return builder.ToString();
-    }
-
-    public string BuildClipboardText()
-    {
-        var builder = new StringBuilder();
-        foreach (var entry in Entries)
-        {
-            builder.AppendLine(entry.FormattedWithTimestamp);
-        }
-
-        return builder.ToString();
-    }
-
-    /// <summary>Shows chrome-less host settings that belong to the device, not the app.</summary>
-    public string DeviceStateText
-    {
-        get
-        {
-            if (!IsConnected)
-            {
-                return string.Empty;
-            }
-
-            var parts = new List<string>();
-            if (_monitor.MirrorDisplay)
-            {
-                parts.Add("espejo");
-            }
-
-            if (_monitor.PortraitMode)
-            {
-                parts.Add("vertical");
-            }
-
-            return parts.Count == 0 ? string.Empty : string.Join(" / ", parts);
-        }
-    }
-
-    private void OnLine(string line)
-    {
-        RawLines.Add(line);
-        while (RawLines.Count > MaxRawLines)
-        {
-            RawLines.RemoveAt(0);
-        }
-
-        var decoded = _decoder.Decode(line, SelectedConsoleModel.Type);
-        if (decoded is null)
-        {
-            return;
-        }
-
-        var entry = new LogEntry { Decoded = decoded };
-        Entries.Add(entry);
-
-        while (Entries.Count > MaxEntries)
-        {
-            Entries.RemoveAt(0);
-        }
-    }
-
-    private void OnStatus(string text)
-    {
-        Status = text switch
-        {
-            "nosignal" => Texts.StatusHandshakeFailed,
-            "oldfirmware" => Texts.StatusOldFirmware,
-            "noconfig" => Texts.StatusNoConfig,
-            "monitoring" => Texts.StatusMonitoring,
-            _ when text.StartsWith("write:", StringComparison.Ordinal) => Texts.StatusWriteError,
-            _ => text,
-        };
-    }
-
-    private void OnDeviceStateChanged()
-    {
-        FirmwareVersion = string.IsNullOrEmpty(_monitor.FirmwareVersion)
-            ? Texts.NotConnected
-            : _monitor.FirmwareVersion;
-        BuildDate = _monitor.BuildDate;
-
-        if (!string.IsNullOrEmpty(_monitor.FirmwareVersion))
-        {
-            // Keep it for the saved log even after disconnecting.
-            _lastConnectedFirmware = $"{_monitor.FirmwareVersion} ({_monitor.BuildDate})";
-        }
-
-        OnPropertyChanged(nameof(DeviceStateText));
-    }
-
-    private void OnDisconnected()
-    {
-        IsConnected = false;
-        FirmwareVersion = Texts.NotConnected;
-        BuildDate = string.Empty;
-        OnPropertyChanged(nameof(DeviceStateText));
-
-        var previous = SelectedPort;
-        RefreshPorts();
-
-        if (previous is not null)
-        {
-            SelectedPort = Ports.FirstOrDefault(p =>
-                string.Equals(p.Name, previous.Name, StringComparison.OrdinalIgnoreCase)) ?? SelectedPort;
-        }
-    }
-
-    public event PropertyChangedEventHandler? PropertyChanged;
-
-    private void OnPropertyChanged([CallerMemberName] string? name = null) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
-
-    private bool SetField<T>(ref T field, T value, [CallerMemberName] string? name = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value))
-        {
-            return false;
-        }
-
-        field = value;
-        OnPropertyChanged(name);
-        return true;
-    }
+	private enum NoticeKind
+	{
+		Info,
+		Warning,
+		Error
+	}
+
+	private enum NoticeActor
+	{
+		App,
+		Board,
+		Console
+	}
+
+	private const int MaxEntries = 5000;
+
+	private const int MaxRawLines = 20000;
+
+	private readonly SerialMonitor _monitor = new SerialMonitor();
+
+	private readonly ConfigurationService _configuration;
+
+	private readonly MetadataService _metadata;
+
+	private readonly CodeDecoder _decoder;
+
+	private readonly UpdateChecker _updates = new UpdateChecker();
+
+	private Window? _owner;
+
+	private IStorageProvider? _storageProvider;
+
+	private PortInfo? _selectedPort;
+
+	private ConsoleModel _selectedConsole = ConsoleModel.All[0];
+
+	private LogEntry? _selectedLogEntry;
+
+	private string _lastConnectedFirmware = string.Empty;
+
+	private string? _connectedPortKey;
+
+	private PortInfo? _connectedPort;
+
+	private bool _otherBoardNoticeShown;
+
+	private string _noticeText = string.Empty;
+
+	private NoticeKind _noticeKind = NoticeKind.Info;
+
+	private NoticeActor _noticeActor = NoticeActor.Board;
+
+	private bool _noticeIsIdleHint;
+
+	private string _metadataLastUpdate = string.Empty;
+
+	private bool _isConnected;
+
+	private bool _isDebugUnlocked;
+
+	private bool _showTimestamps;
+
+	private string _descriptionDisplayMode = "NewLine";
+
+	private int _versionClicks;
+
+	private readonly Dictionary<ConsoleType, IImage> _consoleImages = new Dictionary<ConsoleType, IImage>();
+
+	private HashSet<string> _knownPortKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+	private readonly HashSet<string> _autoAttempted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+	private readonly HashSet<string> _suppressedAutoReconnect = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+	private readonly HashSet<string> _vanishedPortKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+	private readonly DispatcherTimer _portWatcher;
+
+	private bool _autoConnecting;
+
+	private bool _shuttingDown;
+
+	private bool _connecting;
+
+	private CancellationTokenSource? _connectCts;
+
+	private int _connectAttempt;
+
+	public Texts Texts { get; }
+
+	public ConfigurationService Configuration => _configuration;
+
+	public string AppVersion { get; }
+
+	public string WindowTitle => Texts.AppTitle + " " + AppVersion;
+
+	public ObservableCollection<PortInfo> Ports { get; } = new ObservableCollection<PortInfo>();
+
+	public IReadOnlyList<ConsoleModel> ConsoleModels => ConsoleModel.All;
+
+	public ObservableCollection<LogEntry> Entries { get; } = new ObservableCollection<LogEntry>();
+
+	public ObservableCollection<string> RawLines { get; } = new ObservableCollection<string>();
+
+	public IStorageProvider? StorageProvider
+	{
+		get
+		{
+			return _storageProvider;
+		}
+		set
+		{
+			_storageProvider = value;
+		}
+	}
+
+	public PortInfo? SelectedPort
+	{
+		get
+		{
+			return _selectedPort;
+		}
+		set
+		{
+			if (!object.Equals(_selectedPort, value))
+			{
+				if (HasBoard && (object)value != null && !IsConnectedPort(value))
+				{
+					ShowNotice(string.Format(Texts.StatusSwitchPortBlocked, _connectedPort?.Name ?? _monitor.PortName, value?.Name ?? Texts.NoData), NoticeKind.Warning);
+					RevertSelectionToConnected();
+				}
+				else
+				{
+					_selectedPort = value;
+					OnPropertyChanged("SelectedPort");
+					ShowSelectionNotice(clearWarnings: false);
+				}
+			}
+		}
+	}
+
+	public ConsoleModel SelectedConsoleModel
+	{
+		get
+		{
+			return _selectedConsole;
+		}
+		set
+		{
+			if (SetField(ref _selectedConsole, value ?? ConsoleModel.All[0], "SelectedConsoleModel"))
+			{
+				OnPropertyChanged("ConsoleImage");
+			}
+		}
+	}
+
+	public IImage? ConsoleImage
+	{
+		get
+		{
+			if (_consoleImages.TryGetValue(SelectedConsoleModel.Type, out IImage value))
+			{
+				return value;
+			}
+			try
+			{
+				using Stream stream = AssetLoader.Open(new Uri(SelectedConsoleModel.ImageUri), (Uri)null);
+				Bitmap val = new Bitmap(stream);
+				_consoleImages[SelectedConsoleModel.Type] = (IImage)(object)val;
+				return (IImage?)(object)val;
+			}
+			catch (Exception)
+			{
+				return null;
+			}
+		}
+	}
+
+	public bool IsConnected
+	{
+		get
+		{
+			return _isConnected;
+		}
+		private set
+		{
+			if (SetField(ref _isConnected, value, "IsConnected"))
+			{
+				OnPropertyChanged("ConnectionLabel");
+				RaiseBoardProperties();
+			}
+		}
+	}
+
+	public string ConnectionLabel => IsConnected ? Texts.Disconnect : Texts.Connect;
+
+	public string NoticeText => (_noticeText.Length == 0) ? string.Empty : (ActorName(_noticeActor) + ": " + _noticeText);
+
+	public bool HasNotice => _noticeText.Length > 0;
+
+	public bool NoticeIsWarning => HasNotice && _noticeKind == NoticeKind.Warning;
+
+	public bool NoticeIsError => HasNotice && _noticeKind == NoticeKind.Error;
+
+	public string NoticeIcon
+	{
+		get
+		{
+			NoticeKind noticeKind = _noticeKind;
+			string result = noticeKind switch
+			{
+				NoticeKind.Warning => "!", 
+				NoticeKind.Error => "×", 
+				_ => "i", 
+			};
+			return result;
+		}
+	}
+
+	public string ConsoleNoticeText => Texts.ActorConsole + ": " + Texts.ConsoleActionHint;
+
+	public bool HasConsoleNotice => IsConnected && Entries.Count == 0 && !NoticeIsWarning && !NoticeIsError;
+
+	public string MetadataLastUpdate
+	{
+		get
+		{
+			return _metadataLastUpdate;
+		}
+		private set
+		{
+			SetField(ref _metadataLastUpdate, value, "MetadataLastUpdate");
+		}
+	}
+
+	public string CodeCountText => $"{Entries.Count} {Texts.Codes}";
+
+	public bool HasBoard => IsConnected;
+
+	public string BoardPortText => _connectedPort?.Name ?? string.Empty;
+
+	public string BoardChipText => _monitor.ChipName ?? string.Empty;
+
+	public string BoardFirmwareText
+	{
+		get
+		{
+			string result;
+			if (string.IsNullOrEmpty(_monitor.FirmwareVersion))
+			{
+				result = string.Empty;
+			}
+			else
+			{
+				result = (string.IsNullOrEmpty(_monitor.BuildDate) ? _monitor.FirmwareVersion : (_monitor.FirmwareVersion + " · " + _monitor.BuildDate));
+			}
+			return result;
+		}
+	}
+
+	public string BoardPortDescription => ((object)_connectedPort == null || string.IsNullOrWhiteSpace(_connectedPort.Description)) ? BoardPortText : (BoardPortText + " · " + _connectedPort.Description);
+
+	public string BoardPortPillText => HasBoard ? BoardPortDescription : string.Empty;
+
+	public string BoardDisplayText
+	{
+		get
+		{
+			if (string.IsNullOrEmpty(_monitor.DisplayInfo))
+			{
+				return string.Empty;
+			}
+			return _monitor.DisplayInfo.Contains("present=1", StringComparison.Ordinal) ? Texts.Yes : Texts.No;
+		}
+	}
+
+	public string ConsoleSummary
+	{
+		get
+		{
+			if (Entries.Count == 0)
+			{
+				return string.Empty;
+			}
+			ObservableCollection<LogEntry> entries = Entries;
+			LogEntry logEntry = entries[entries.Count - 1];
+			return $"{Texts.ConsoleLastCode} {logEntry.FlavorText} {logEntry.CodeHexText}";
+		}
+	}
+
+	public bool IsDebugUnlocked
+	{
+		get
+		{
+			return _isDebugUnlocked;
+		}
+		private set
+		{
+			SetField(ref _isDebugUnlocked, value, "IsDebugUnlocked");
+		}
+	}
+
+	public bool ShowTimestamps
+	{
+		get
+		{
+			return _showTimestamps;
+		}
+		private set
+		{
+			SetField(ref _showTimestamps, value, "ShowTimestamps");
+		}
+	}
+
+	public LogEntry? SelectedLogEntry
+	{
+		get
+		{
+			return _selectedLogEntry;
+		}
+		set
+		{
+			if (_selectedLogEntry != value)
+			{
+				if (_selectedLogEntry != null)
+				{
+					_selectedLogEntry.IsSelected = false;
+				}
+				_selectedLogEntry = value;
+				if (_selectedLogEntry != null)
+				{
+					_selectedLogEntry.IsSelected = true;
+				}
+				OnPropertyChanged("SelectedLogEntry");
+			}
+		}
+	}
+
+	public string DescriptionDisplayMode
+	{
+		get
+		{
+			return _descriptionDisplayMode;
+		}
+		private set
+		{
+			if (SetField(ref _descriptionDisplayMode, value, "DescriptionDisplayMode"))
+			{
+				OnPropertyChanged("IsDescriptionInlineMode");
+				OnPropertyChanged("IsDescriptionNewLineMode");
+				OnPropertyChanged("IsDescriptionBottomPanelMode");
+			}
+		}
+	}
+
+	public bool IsDescriptionInlineMode => DescriptionDisplayMode == "Inline";
+
+	public bool IsDescriptionNewLineMode => DescriptionDisplayMode == "NewLine";
+
+	public bool IsDescriptionBottomPanelMode => DescriptionDisplayMode == "BottomPanel";
+
+	private bool IsBusy => _connecting || _autoConnecting;
+
+	public event PropertyChangedEventHandler? PropertyChanged;
+
+	public MainWindowViewModel(ConfigurationService configuration, Texts texts)
+	{
+		_configuration = configuration;
+		_metadata = new MetadataService(_configuration);
+		_decoder = new CodeDecoder(_metadata);
+		Texts = texts;
+		_metadataLastUpdate = Texts.Never;
+		_showTimestamps = _configuration.Config.ShowTimestamps;
+		_descriptionDisplayMode = AppConfiguration.NormalizeDescriptionMode(_configuration.Config.DescriptionDisplayMode);
+		Version version = Assembly.GetExecutingAssembly().GetName().Version;
+		AppVersion = (((object)version == null) ? "0.0.0" : version.ToString(3));
+		_monitor.LineReceived += (string line) =>
+		{
+			Dispatcher.UIThread.Post((Action)(() =>
+			{
+				OnLine(line);
+			}), default(DispatcherPriority));
+		};
+		_monitor.StatusChanged += (string text) =>
+		{
+			Dispatcher.UIThread.Post((Action)(() =>
+			{
+				OnStatus(text);
+			}), default(DispatcherPriority));
+		};
+		_monitor.Disconnected += (DisconnectReason reason) =>
+		{
+			Dispatcher.UIThread.Post((Action)(() =>
+			{
+				OnDisconnected(reason);
+			}), default(DispatcherPriority));
+		};
+		_monitor.DeviceStateChanged += () =>
+		{
+			Dispatcher.UIThread.Post((Action)OnDeviceStateChanged, default(DispatcherPriority));
+		};
+		Entries.CollectionChanged += (object? _, NotifyCollectionChangedEventArgs _) =>
+		{
+			OnPropertyChanged("CodeCountText");
+			OnPropertyChanged("ConsoleSummary");
+			OnPropertyChanged("HasConsoleNotice");
+		};
+		RefreshPorts();
+		_portWatcher = new DispatcherTimer
+		{
+			Interval = TimeSpan.FromSeconds(2L)
+		};
+		_portWatcher.Tick += (object? _, EventArgs _) =>
+		{
+			WatchPorts();
+		};
+		_portWatcher.Start();
+	}
+
+	public void RefreshPorts()
+	{
+		_vanishedPortKeys.Clear();
+		ApplyPorts(SerialMonitor.GetPorts());
+		_knownPortKeys = Ports.Select(PortKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+		_autoAttempted.Clear();
+		_suppressedAutoReconnect.Clear();
+		ShowSelectionNotice(clearWarnings: true);
+	}
+
+	private void ApplyPorts(IReadOnlyList<PortInfo> available)
+	{
+		string previousPath = SelectedPort?.DevicePath;
+		string previousName = SelectedPort?.Name;
+		List<PortInfo> list = VisiblePorts(available);
+		Ports.Clear();
+		foreach (PortInfo item in list)
+		{
+			Ports.Add(item);
+		}
+		if (HasBoard && (object)_connectedPort != null)
+		{
+			PortInfo portInfo = Ports.FirstOrDefault((PortInfo p) => PortKey(p) == PortKey(_connectedPort)) ?? Ports.FirstOrDefault((PortInfo p) => string.Equals(p.Name, _connectedPort.Name, StringComparison.OrdinalIgnoreCase)) ?? _connectedPort;
+			if (!object.Equals(portInfo, _selectedPort))
+			{
+				_selectedPort = portInfo;
+				OnPropertyChanged("SelectedPort");
+			}
+		}
+		else
+		{
+			string lastPath = _configuration.Config.LastDevicePath;
+			List<PortInfo> list2 = Ports.Where((PortInfo p) => p.IsEspFamily).ToList();
+			SelectedPort = Ports.FirstOrDefault((PortInfo p) => previousPath != null && p.DevicePath == previousPath) ?? Ports.FirstOrDefault((PortInfo p) => previousName != null && string.Equals(p.Name, previousName, StringComparison.OrdinalIgnoreCase)) ?? Ports.FirstOrDefault((PortInfo p) => !string.IsNullOrEmpty(lastPath) && p.DevicePath == lastPath) ?? ((list2.Count == 1) ? list2[0] : null);
+		}
+		ShowSelectionNotice(clearWarnings: false);
+	}
+
+	private List<PortInfo> VisiblePorts(IReadOnlyList<PortInfo> available)
+	{
+		return available.Where((PortInfo port) => !_vanishedPortKeys.Contains(PortKey(port))).ToList();
+	}
+
+	private string IdleNoticeText()
+	{
+		PortInfo? selectedPort = SelectedPort;
+		if ((object)selectedPort != null && selectedPort.IsEspFamily)
+		{
+			return string.Format(Texts.StatusPortReady, SelectedPort.Name);
+		}
+		List<string> list = (from p in Ports
+			where p.IsEspFamily
+			select p.Name).ToList();
+		return (list.Count > 1) ? string.Format(Texts.StatusMultipleBoards, string.Join(", ", list)) : Texts.StatusReady;
+	}
+
+	private void WatchPorts()
+	{
+		if (_shuttingDown)
+		{
+			return;
+		}
+		IReadOnlyList<PortInfo> ports = SerialMonitor.GetPorts();
+		HashSet<string> currentKeys = ports.Select(PortKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+		_vanishedPortKeys.RemoveWhere((string key) => !currentKeys.Contains(key));
+		if (IsConnected && _monitor.IsOpen)
+		{
+			PortInfo portInfo = ports.FirstOrDefault((PortInfo p) => string.Equals(p.Name, _monitor.PortName, StringComparison.OrdinalIgnoreCase)) ?? ports.FirstOrDefault((PortInfo p) => _connectedPortKey != null && PortKey(p) == _connectedPortKey);
+			if ((object)portInfo != null)
+			{
+				bool flag = !string.Equals(_connectedPort?.Name, portInfo.Name, StringComparison.OrdinalIgnoreCase);
+				_connectedPortKey = PortKey(portInfo);
+				_connectedPort = portInfo;
+				if (flag)
+				{
+					RaiseBoardProperties();
+				}
+			}
+		}
+		if (IsConnected && _connectedPortKey != null && !ports.Any((PortInfo port) => PortKey(port) == _connectedPortKey))
+		{
+			_vanishedPortKeys.Add(_connectedPortKey);
+			_monitor.Disconnect(DisconnectReason.DeviceGone);
+		}
+		ReconcileConnection(ports);
+		List<PortInfo> list = VisiblePorts(ports);
+		HashSet<string> visibleKeys = list.Select(PortKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+		_autoAttempted.RemoveWhere((string key) => !visibleKeys.Contains(key));
+		List<PortInfo> list2 = list.Where((PortInfo port) => port.IsEsp32 && !_knownPortKeys.Contains(PortKey(port))).ToList();
+		if (!PortListMatches(list))
+		{
+			ApplyPorts(list);
+		}
+		_knownPortKeys = visibleKeys;
+		if (IsConnected)
+		{
+			UpdateOtherBoardNotice();
+		}
+		if (!IsConnected && !IsBusy && list2.Count != 0)
+		{
+			PortInfo portInfo2 = list2.FirstOrDefault((PortInfo port) => !_autoAttempted.Contains(PortKey(port)) && !_suppressedAutoReconnect.Contains(PortKey(port)));
+			if ((object)portInfo2 != null)
+			{
+				AutoConnectAsync(portInfo2);
+			}
+		}
+	}
+
+	private async Task AutoConnectAsync(PortInfo board)
+	{
+		_autoConnecting = true;
+		_autoAttempted.Add(PortKey(board));
+		try
+		{
+			SelectedPort = Ports.FirstOrDefault((PortInfo port) => PortKey(port) == PortKey(board)) ?? board;
+			ShowNotice(string.Format(Texts.StatusAutoConnecting, board.Name), NoticeKind.Info);
+			await ToggleConnectionAsync();
+		}
+		finally
+		{
+			_autoConnecting = false;
+		}
+	}
+
+	private static string PortKey(PortInfo port)
+	{
+		return port.DevicePath ?? port.Name;
+	}
+
+	private bool PortListMatches(IReadOnlyList<PortInfo> available)
+	{
+		return available.Count == Ports.Count && available.All((PortInfo port) => Ports.Any((PortInfo existing) => PortKey(existing) == PortKey(port)));
+	}
+
+	private bool IsConnectedPort(PortInfo? port)
+	{
+		return (object)port != null && (object)_connectedPort != null && (PortKey(port) == PortKey(_connectedPort) || string.Equals(port.Name, _connectedPort.Name, StringComparison.OrdinalIgnoreCase));
+	}
+
+	private void RevertSelectionToConnected()
+	{
+		Dispatcher.UIThread.Post((Action)(() =>
+		{
+			PortInfo target = _connectedPort;
+			if ((object)target != null)
+			{
+				target = Ports.FirstOrDefault((PortInfo p) => PortKey(p) == PortKey(target)) ?? Ports.FirstOrDefault((PortInfo p) => string.Equals(p.Name, target.Name, StringComparison.OrdinalIgnoreCase)) ?? target;
+				_selectedPort = target;
+				OnPropertyChanged("SelectedPort");
+			}
+		}), default(DispatcherPriority));
+	}
+
+	private void ShowSelectionNotice(bool clearWarnings)
+	{
+		if (!IsConnected && !IsBusy && !_monitor.IsOpen)
+		{
+			PortInfo selectedPort = SelectedPort;
+			if ((object)selectedPort != null && !selectedPort.IsEspFamily)
+			{
+				ShowNotice(string.Format(Texts.StatusPortNotEsp32, selectedPort.Name), NoticeKind.Warning);
+			}
+			else if (clearWarnings || (_noticeKind == NoticeKind.Info && (_noticeText.Length == 0 || _noticeIsIdleHint)))
+			{
+				ShowNotice(IdleNoticeText(), NoticeKind.Info, NoticeActor.Board, idleHint: true);
+			}
+		}
+	}
+
+	private void UpdateOtherBoardNotice()
+	{
+		if (!IsConnected || IsBusy || (object)_connectedPort == null)
+		{
+			return;
+		}
+		List<string> list = (from port in Ports
+			where port.IsEspFamily && !IsConnectedPort(port)
+			select port.Name).ToList();
+		if (list.Count == 0)
+		{
+			if (_otherBoardNoticeShown)
+			{
+				_otherBoardNoticeShown = false;
+				ShowNotice(Texts.StatusMonitoring, NoticeKind.Info);
+			}
+		}
+		else
+		{
+			_otherBoardNoticeShown = true;
+			ShowNotice(string.Format(Texts.StatusOtherBoard, _connectedPort.Name, string.Join(", ", list)), NoticeKind.Warning);
+		}
+	}
+
+	private void RememberDevice()
+	{
+		string text = _connectedPort?.DevicePath;
+		if (string.IsNullOrEmpty(text) || text == _configuration.Config.LastDevicePath)
+		{
+			return;
+		}
+		_configuration.Config.LastDevicePath = text;
+		try
+		{
+			_configuration.Save();
+		}
+		catch (Exception)
+		{
+		}
+	}
+
+	public async Task OnLoadedAsync(Window owner, IStorageProvider storageProvider)
+	{
+		_owner = owner;
+		_storageProvider = storageProvider;
+		await RefreshCatalogueAsync(interactive: true, updateIfAvailable: true);
+		if (_configuration.Config.CheckForAppUpdates)
+		{
+			AvailableRelease update = await _updates.GetAppUpdateAsync(AppVersion);
+			if ((object)update != null)
+			{
+				await MessageDialog.ShowLinkAsync(owner, Texts.Warning, $"{Texts.NewAppRelease}\n\n{Texts.InstalledVersion}: v{AppVersion}\n{Texts.LatestVersion}: v{update.Version}", Texts.Ok, Texts.Download + " v" + update.Version, update.Url);
+			}
+		}
+	}
+
+	public async Task<bool> RefreshCatalogueAsync(bool interactive, bool updateIfAvailable)
+	{
+		bool hadLocal = _metadata.TryLoadLocal();
+		bool updated = false;
+		if (_configuration.Config.CheckForCodeUpdates && (await _metadata.CheckForUpdatesAsync() & updateIfAvailable))
+		{
+			bool flag = !interactive;
+			bool flag2 = flag;
+			if (!flag2)
+			{
+				flag2 = await MessageDialog.AskAsync(_owner, Texts.NewMetadataTitle, Texts.NewMetadataText, Texts.Yes, Texts.Cancel);
+			}
+			if (flag2)
+			{
+				try
+				{
+					await _metadata.UpdateAsync();
+					updated = true;
+				}
+				catch (Exception ex)
+				{
+					if (interactive)
+					{
+						await MessageDialog.ShowAsync(_owner, Texts.Error, Texts.MetadataUpdateFailed + "\n" + ex.Message, Texts.Ok);
+					}
+					else
+					{
+						ShowNotice(Texts.MetadataUpdateFailed + ": " + ex.Message, NoticeKind.Warning, NoticeActor.App);
+					}
+				}
+			}
+		}
+		try
+		{
+			await _metadata.LoadDefinitionsAsync();
+			_metadata.TryLoadLocal();
+		}
+		catch (Exception ex2)
+		{
+			string reason = (hadLocal ? Texts.MetadataLoadFailed : Texts.LocalMetadataMissing);
+			if (interactive)
+			{
+				await MessageDialog.ShowAsync(_owner, Texts.Warning, reason + "\n" + ex2.Message, Texts.Ok);
+			}
+			else
+			{
+				ShowNotice(reason, NoticeKind.Warning, NoticeActor.App);
+			}
+		}
+		RefreshMetadataTimestamp();
+		return updated;
+	}
+
+	private void RefreshMetadataTimestamp()
+	{
+		MetadataLastUpdate = _metadata.LastUpdate?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? Texts.Never;
+	}
+
+	public async Task ToggleConnectionAsync()
+	{
+		if (IsConnected)
+		{
+			if ((object)SelectedPort != null)
+			{
+				_suppressedAutoReconnect.Add(PortKey(SelectedPort));
+			}
+			_monitor.Disconnect();
+			return;
+		}
+		_suppressedAutoReconnect.Clear();
+		if ((object)SelectedPort == null)
+		{
+			// An empty picker with boards in the list means none of them is chosen, not
+			// that the board is missing: "connect the board" was the wrong advice there.
+			List<string> boards = (from p in Ports
+				where p.IsEspFamily
+				select p.Name).ToList();
+			if (boards.Count != 0)
+			{
+				ShowNotice(string.Format(Texts.StatusMultipleBoards, string.Join(", ", boards)), NoticeKind.Warning);
+			}
+			else
+			{
+				ShowNotice(Texts.NoPortSelected, NoticeKind.Error);
+			}
+			return;
+		}
+		PortInfo port = SelectedPort;
+		_connectCts?.Cancel();
+		CancellationTokenSource cts = new CancellationTokenSource();
+		int attempt = ++_connectAttempt;
+		_connectCts = cts;
+		_connecting = true;
+		ShowNotice(Texts.StatusConnecting, NoticeKind.Info);
+		bool connected;
+		try
+		{
+			connected = await _monitor.ConnectAsync(port.Name, cts.Token);
+		}
+		catch (OperationCanceledException)
+		{
+			connected = false;
+		}
+		finally
+		{
+			if (attempt == _connectAttempt)
+			{
+				_connectCts = null;
+				_connecting = false;
+			}
+			cts.Dispose();
+		}
+		if (attempt == _connectAttempt)
+		{
+			bool live = connected && _monitor.IsOpen;
+			if (live)
+			{
+				_connectedPort = port;
+				_connectedPortKey = PortKey(port);
+			}
+			else
+			{
+				_connectedPort = null;
+				_connectedPortKey = null;
+			}
+			IsConnected = live;
+			if (live)
+			{
+				SelectedPort = port;
+				RememberDevice();
+				await CheckFirmwareUpdateAsync();
+			}
+		}
+	}
+
+	private async Task CheckFirmwareUpdateAsync()
+	{
+		if (_configuration.Config.CheckForFwUpdates && !string.IsNullOrWhiteSpace(_monitor.FirmwareVersion))
+		{
+			AvailableRelease update = await _updates.GetFirmwareUpdateAsync(_monitor.FirmwareVersion);
+			if ((object)update != null)
+			{
+				await MessageDialog.ShowLinkAsync(_owner, Texts.Warning, $"{Texts.NewFirmwareRelease}\n\n{Texts.InstalledVersion}: {_monitor.FirmwareVersion}\n{Texts.LatestVersion}: v{update.Version}", Texts.Ok, Texts.Download + " v" + update.Version, update.Url);
+			}
+		}
+	}
+
+	public void ClearLog()
+	{
+		Entries.Clear();
+		RawLines.Clear();
+		SelectedLogEntry = null;
+	}
+
+	public void ApplySettings()
+	{
+		ShowTimestamps = _configuration.Config.ShowTimestamps;
+		DescriptionDisplayMode = AppConfiguration.NormalizeDescriptionMode(_configuration.Config.DescriptionDisplayMode);
+	}
+
+	public void IncrementVersionClicks()
+	{
+		if (!IsDebugUnlocked && ++_versionClicks >= 5)
+		{
+			IsDebugUnlocked = true;
+		}
+	}
+
+	public void ShowDebugDialog()
+	{
+		if (_owner != null)
+		{
+			DebugDialog debugDialog = new DebugDialog();
+			((StyledElement)debugDialog).DataContext = new DebugDialogViewModel(Texts, RawLines, Entries, _decoder, ConsoleModels);
+			DebugDialog debugDialog2 = debugDialog;
+			((Window)debugDialog2).ShowDialog(_owner);
+		}
+	}
+
+	public void Shutdown()
+	{
+		_shuttingDown = true;
+		_portWatcher.Stop();
+		_monitor.Dispose();
+	}
+
+	public async Task SaveLogAsync()
+	{
+		if (_storageProvider == null)
+		{
+			return;
+		}
+		IStorageFile file = await _storageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+		{
+			Title = Texts.SaveLogTitle,
+			DefaultExtension = "log",
+			SuggestedFileName = $"POST_{SelectedConsoleModel.Code}_{DateTime.Now:yyyyMMdd-HHmmss}_{AppVersion}.log",
+			FileTypeChoices =
+			[
+				new FilePickerFileType(Texts.LogFileType)
+				{
+					Patterns = ["*.log"]
+				}
+			]
+		});
+		if (file == null)
+		{
+			return;
+		}
+		try
+		{
+			await File.WriteAllTextAsync(((IStorageItem)file).Path.LocalPath, BuildLog());
+			if (!IsConnected)
+			{
+				ShowNotice(IdleNoticeText(), NoticeKind.Info, NoticeActor.Board, idleHint: true);
+			}
+		}
+		catch (Exception ex)
+		{
+			await MessageDialog.ShowAsync(_owner, Texts.Error, Texts.SaveLogFailed + "\n" + ex.Message, Texts.Ok);
+		}
+	}
+
+	public string BuildLog()
+	{
+		StringBuilder stringBuilder = new StringBuilder();
+		stringBuilder.AppendLine("=== Metadata ===");
+		StringBuilder stringBuilder2 = stringBuilder;
+		StringBuilder stringBuilder3 = stringBuilder2;
+		StringBuilder.AppendInterpolatedStringHandler handler = new StringBuilder.AppendInterpolatedStringHandler(14, 1, stringBuilder2);
+		handler.AppendLiteral("Console Type: ");
+		handler.AppendFormatted(SelectedConsoleModel.DisplayName);
+		stringBuilder3.AppendLine(ref handler);
+		stringBuilder2 = stringBuilder;
+		StringBuilder stringBuilder4 = stringBuilder2;
+		handler = new StringBuilder.AppendInterpolatedStringHandler(15, 1, stringBuilder2);
+		handler.AppendLiteral("Pico Firmware: ");
+		handler.AppendFormatted(_lastConnectedFirmware);
+		stringBuilder4.AppendLine(ref handler);
+		stringBuilder2 = stringBuilder;
+		StringBuilder stringBuilder5 = stringBuilder2;
+		handler = new StringBuilder.AppendInterpolatedStringHandler(17, 1, stringBuilder2);
+		handler.AppendLiteral("Metadata Update: ");
+		handler.AppendFormatted(MetadataLastUpdate);
+		stringBuilder5.AppendLine(ref handler);
+		stringBuilder2 = stringBuilder;
+		StringBuilder stringBuilder6 = stringBuilder2;
+		handler = new StringBuilder.AppendInterpolatedStringHandler(13, 1, stringBuilder2);
+		handler.AppendLiteral("App Version: ");
+		handler.AppendFormatted(AppVersion);
+		stringBuilder6.AppendLine(ref handler);
+		stringBuilder.AppendLine();
+		stringBuilder.AppendLine("=== Raw Log ===");
+		foreach (string rawLine in RawLines)
+		{
+			stringBuilder.AppendLine(rawLine.Trim());
+		}
+		stringBuilder.AppendLine();
+		stringBuilder.AppendLine("=== Decoded Log ===");
+		foreach (LogEntry entry in Entries)
+		{
+			stringBuilder.AppendLine(entry.FormattedWithTimestamp);
+		}
+		return stringBuilder.ToString();
+	}
+
+	public string BuildClipboardText()
+	{
+		StringBuilder stringBuilder = new StringBuilder();
+		foreach (LogEntry entry in Entries)
+		{
+			stringBuilder.AppendLine(entry.FormattedWithTimestamp);
+		}
+		return stringBuilder.ToString();
+	}
+
+	private void OnLine(string line)
+	{
+		RawLines.Add(line);
+		while (RawLines.Count > 20000)
+		{
+			RawLines.RemoveAt(0);
+		}
+		DecodedCode decodedCode = _decoder.Decode(line, SelectedConsoleModel.Type);
+		if (decodedCode != null)
+		{
+			LogEntry item = new LogEntry
+			{
+				Decoded = decodedCode
+			};
+			Entries.Add(item);
+			while (Entries.Count > 5000)
+			{
+				Entries.RemoveAt(0);
+			}
+		}
+	}
+
+	private void OnStatus(string text)
+	{
+		if (text == null || text.Length != 0)
+		{
+			switch (text)
+			{
+			case "monitoring":
+				ShowNotice(Texts.StatusMonitoring, NoticeKind.Info);
+				break;
+			case "nosignal":
+				ShowNotice(Texts.StatusHandshakeFailed, NoticeKind.Warning);
+				break;
+			case "oldfirmware":
+				ShowNotice(Texts.StatusOldFirmware, NoticeKind.Warning);
+				break;
+			case "noconfig":
+				ShowNotice(Texts.StatusNoConfig, NoticeKind.Warning);
+				break;
+			case "linklost":
+				ShowNotice(Texts.StatusLinkLost, NoticeKind.Warning);
+				break;
+			default:
+				ShowNotice(text.StartsWith("write:", StringComparison.Ordinal) ? Texts.StatusWriteError : text, NoticeKind.Error);
+				break;
+			}
+		}
+		else
+		{
+			ClearNotice();
+		}
+	}
+
+	private void OnDeviceStateChanged()
+	{
+		if (!string.IsNullOrEmpty(_monitor.FirmwareVersion))
+		{
+			_lastConnectedFirmware = _monitor.FirmwareVersion + " (" + _monitor.BuildDate + ")";
+		}
+		RaiseBoardProperties();
+	}
+
+	private void RaiseBoardProperties()
+	{
+		OnPropertyChanged("HasBoard");
+		OnPropertyChanged("BoardPortText");
+		OnPropertyChanged("BoardChipText");
+		OnPropertyChanged("BoardFirmwareText");
+		OnPropertyChanged("BoardPortDescription");
+		OnPropertyChanged("BoardPortPillText");
+		OnPropertyChanged("BoardDisplayText");
+		OnPropertyChanged("ConsoleSummary");
+		OnPropertyChanged("HasConsoleNotice");
+	}
+
+	private void ShowNotice(string text, NoticeKind kind, NoticeActor actor = NoticeActor.Board, bool idleHint = false)
+	{
+		_noticeIsIdleHint = idleHint && text.Length > 0;
+		if (!(text == _noticeText) || kind != _noticeKind || actor != _noticeActor)
+		{
+			_noticeText = text;
+			_noticeKind = kind;
+			_noticeActor = actor;
+			OnPropertyChanged("NoticeText");
+			OnPropertyChanged("HasNotice");
+			OnPropertyChanged("NoticeIsWarning");
+			OnPropertyChanged("NoticeIsError");
+			OnPropertyChanged("NoticeIcon");
+			OnPropertyChanged("HasConsoleNotice");
+		}
+	}
+
+	private string ActorName(NoticeActor actor)
+	{
+		string result = actor switch
+		{
+			NoticeActor.App => Texts.ActorApp, 
+			NoticeActor.Console => Texts.ActorConsole, 
+			_ => Texts.ActorBoard, 
+		};
+		return result;
+	}
+
+	private void ClearNotice()
+	{
+		ShowNotice(string.Empty, NoticeKind.Info);
+	}
+
+	private void OnDisconnected(DisconnectReason reason)
+	{
+		if (_shuttingDown || (_connecting && reason == DisconnectReason.User) || _monitor.IsOpen)
+		{
+			return;
+		}
+		string connectedPortKey = _connectedPortKey;
+		_connectedPortKey = null;
+		_connectedPort = null;
+		_otherBoardNoticeShown = false;
+		IsConnected = false;
+		if (reason == DisconnectReason.DeviceGone && connectedPortKey != null)
+		{
+			_vanishedPortKeys.Add(connectedPortKey);
+		}
+		RaiseBoardProperties();
+		PortInfo previous = SelectedPort;
+		ApplyPorts(SerialMonitor.GetPorts());
+		if ((object)previous != null)
+		{
+			SelectedPort = Ports.FirstOrDefault((PortInfo p) => string.Equals(p.Name, previous.Name, StringComparison.OrdinalIgnoreCase)) ?? SelectedPort;
+		}
+		// A deliberate Disconnect suppresses that port, so nothing reconnects on its
+		// own; name the other boards instead of leaving the window looking idle.
+		List<string> otherBoards = (from p in Ports
+			where p.IsEspFamily && (previous == null || !string.Equals(p.Name, previous.Name, StringComparison.OrdinalIgnoreCase))
+			select p.Name).ToList();
+		string text = reason switch
+		{
+			DisconnectReason.DeviceGone => Texts.StatusCableLost, 
+			DisconnectReason.LinkLost => Texts.StatusLinkLost, 
+			DisconnectReason.User when otherBoards.Count != 0 => string.Format(Texts.StatusDisconnectedOther, string.Join(", ", otherBoards)), 
+			_ => Texts.StatusDisconnected, 
+		};
+		ShowNotice(text, (reason != DisconnectReason.User) ? NoticeKind.Warning : NoticeKind.Info);
+	}
+
+	private void ReconcileConnection(IReadOnlyList<PortInfo> available)
+	{
+		if (IsBusy)
+		{
+			return;
+		}
+		if (_monitor.IsOpen)
+		{
+			if (!IsConnected)
+			{
+				PortInfo portInfo = available.FirstOrDefault((PortInfo p) => string.Equals(p.Name, _monitor.PortName, StringComparison.OrdinalIgnoreCase)) ?? (((object)_connectedPort != null) ? available.FirstOrDefault((PortInfo p) => PortKey(p) == PortKey(_connectedPort)) : null);
+				_connectedPort = portInfo ?? (string.IsNullOrEmpty(_monitor.PortName) ? null : new PortInfo(_monitor.PortName, null));
+				_connectedPortKey = _connectedPort?.DevicePath ?? _connectedPort?.Name;
+				IsConnected = true;
+				if ((object)portInfo != null && !object.Equals(_selectedPort, portInfo))
+				{
+					_selectedPort = portInfo;
+					OnPropertyChanged("SelectedPort");
+				}
+				ShowNotice(Texts.StatusMonitoring, NoticeKind.Info);
+			}
+		}
+		else if (IsConnected)
+		{
+			_connectedPortKey = null;
+			_connectedPort = null;
+			_otherBoardNoticeShown = false;
+			IsConnected = false;
+			RaiseBoardProperties();
+			ShowNotice(Texts.StatusCableLost, NoticeKind.Warning);
+		}
+	}
+
+	private void OnPropertyChanged([CallerMemberName] string? name = null)
+	{
+		PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+	}
+
+	private bool SetField<T>(ref T field, T value, [CallerMemberName] string? name = null)
+	{
+		if (EqualityComparer<T>.Default.Equals(field, value))
+		{
+			return false;
+		}
+		field = value;
+		OnPropertyChanged(name);
+		return true;
+	}
 }
