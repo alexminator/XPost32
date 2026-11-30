@@ -111,6 +111,8 @@ public:
     // Codes dropped because the consumer (serial log + display) fell behind.
     inline uint16_t takeDroppedCodeCount() { return _postCodeQueue.takeDroppedCount(); }
 
+    inline uint32_t getTotalDroppedCodeCount() const { return _postCodeQueue.totalDropped(); }
+
     // Digits can arrive in their own I2C transactions, so the partially
     // assembled code word has to outlive a single onReceive callback.
     inline void addDigitCode(uint8_t digitIndex, uint8_t value) {
@@ -213,6 +215,7 @@ private:
             const uint16_t next = (uint16_t)((head + 1) % CAPACITY);
             if (next == _tail.load(std::memory_order_acquire)) {
                 _dropped.fetch_add(1, std::memory_order_relaxed);
+                _totalDropped.fetch_add(1, std::memory_order_relaxed);
                 return false;
             }
             _items[head] = item;
@@ -243,6 +246,13 @@ private:
             return _dropped.exchange(0, std::memory_order_relaxed);
         }
 
+        // Cumulative counter: takeDroppedCount() resets its own copy, so a
+        // session that already printed the warning had no way to be audited
+        // afterwards (the app's '@queue dropped=N' query reads this one).
+        uint32_t totalDropped() const {
+            return _totalDropped.load(std::memory_order_relaxed);
+        }
+
     private:
         // One slot stays empty so full and empty are distinguishable.
         static constexpr uint16_t CAPACITY = POST_MAX_QUEUE_SIZE + 1;
@@ -250,6 +260,7 @@ private:
         std::atomic<uint16_t> _head{0};
         std::atomic<uint16_t> _tail{0};
         std::atomic<uint16_t> _dropped{0};
+        std::atomic<uint32_t> _totalDropped{0};
     };
 
     uint64_t prevPrintedTimestamp = 0;

@@ -16,12 +16,58 @@
 #error "Unsupported platform - only ESP32-family targets are supported (ESP32, ESP32-S2, ESP32-S3, ESP32-C3, ESP32-C6, ...)"
 #endif
 
+#include <Preferences.h>
+#include <esp_system.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <soc/soc_caps.h>
 
 static inline uint64_t now_us64() { return (uint64_t)esp_timer_get_time(); }
+
+/* Device identity for the desktop app (serial protocol v2) */
+
+// The eFuse MAC is the only per-board identifier the chip exposes. Formatting it
+// MSB-first gives the same string esptool and the router's client list print.
+static inline void platformMacString(char *out, size_t outLen) {
+    const uint64_t mac = ESP.getEfuseMac();
+    snprintf(out, outLen, "%02X:%02X:%02X:%02X:%02X:%02X",
+             (uint8_t)(mac >> 40), (uint8_t)(mac >> 32), (uint8_t)(mac >> 24),
+             (uint8_t)(mac >> 16), (uint8_t)(mac >> 8), (uint8_t)mac);
+}
+
+// One NVS write per boot buys the app a way to tell "the board restarted" from
+// "a different board plugged in", which is otherwise invisible after the C3's
+// DTR/RTS reset. A sector tolerates ~100k erases, so this is not a wear concern.
+static inline uint32_t platformBootCount() {
+    Preferences prefs;
+    if (!prefs.begin("xpost32", false)) {
+        return 1;  // NVS unavailable: every boot looks like the first one
+    }
+    const uint32_t boot = prefs.getUInt("boot", 0) + 1;
+    prefs.putUInt("boot", boot);
+    prefs.end();
+    return boot;
+}
+
+// Why the chip started. "usb" is the DTR/RTS auto-reset a host triggers when it
+// closes the port, so the app can explain a reconnect instead of looking broken.
+static inline const char *platformResetReasonName() {
+    switch (esp_reset_reason()) {
+        case ESP_RST_POWERON: return "poweron";
+        case ESP_RST_EXT: return "external";
+        case ESP_RST_SW: return "software";
+        case ESP_RST_PANIC: return "panic";
+        case ESP_RST_INT_WDT: return "int_wdt";
+        case ESP_RST_TASK_WDT: return "task_wdt";
+        case ESP_RST_WDT: return "wdt";
+        case ESP_RST_DEEPSLEEP: return "deepsleep";
+        case ESP_RST_BROWNOUT: return "brownout";
+        case ESP_RST_SDIO: return "sdio";
+        case ESP_RST_USB: return "usb";
+        default: return "other";
+    }
+}
 
 // Classic ESP32 has no UF2/BOOTSEL flow reachable from firmware, flashing goes
 // through esptool's DTR/RTS auto-reset instead. Plain restart is the closest

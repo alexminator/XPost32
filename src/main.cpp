@@ -83,8 +83,9 @@ constexpr uint16_t CREDITS_AUTHORS_MS = 3000;
 constexpr uint16_t CREDITS_CLONE_MS = 2500;
 
 // Fixed-size command buffer: no heap churn in a REPL that lives for the whole
-// uptime, and no unbounded growth from a stuck key.
-constexpr uint8_t REPL_BUFFER_SIZE = 32;
+// uptime, and no unbounded growth from a stuck key. 64 bytes fit the longest
+// protocol v2 line ('set cfg mirror=0 portrait=0 ts=0 colors=1' is 43).
+constexpr uint8_t REPL_BUFFER_SIZE = 64;
 char inputBuffer[REPL_BUFFER_SIZE] = {0};
 uint8_t inputLen = 0;
 // A CRLF terminal sends '\r' followed by '\n'; remembering the last char keeps
@@ -92,6 +93,20 @@ uint8_t inputLen = 0;
 char lastReplChar = 0;
 uint8_t pendingI2C0Sda = 0;
 uint8_t pendingI2C0Scl = 0;
+
+// Set once the host sent 'hello'. From then on the POST monitor parses whole
+// lines too, so 'ping'/'bye'/'set cfg' work while codes are streaming. Without
+// it the legacy single-key shortcuts and XboxPostcodeMonitor's byte sequence
+// stay exactly as they were - that is the compatibility guarantee of v2.
+bool proto2Active = false;
+// Read once in setup(): '@boot' must not touch NVS on every hello/ping.
+uint32_t deviceBootCounter = 1;
+// Whether the panel answered the probe; '@display' reports it so the app can
+// warn about a board running without an OLED.
+bool displayPresent = false;
+// 'boot' is not a State in the enum (the splash and credits run inside setup()),
+// so the phase reported to the app needs its own flag.
+bool bootFinished = false;
 
 // NOTE: Replace with your specific display if needed
 // One setup only: the 0.96" module, an SSD1306 with 128x64 pixels.
@@ -188,6 +203,13 @@ uint8_t burnInPhase = 0;
 // earliest sign a monitor is attached and the console is about to be woken up,
 // so the idle logo steps aside for the steps the operator still has to follow.
 bool appGuideActive = false;
+// The guide is a full-panel composition and drawing it from the connect path
+// would delay the '@end' the app is waiting for, so it is painted once from the
+// monitor loop instead.
+bool appGuideDrawn = false;
+// Whether a code has arrived in this monitor session; the app uses it to tell
+// "waiting for the console" from "console is sending" without parsing the log.
+bool monitorSawCode = false;
 
 // The console model is picked in the app before pressing Connect, so the steps
 // start from an open port: power the console and read the codes.
@@ -381,6 +403,265 @@ void printHelp() {
     Serial.println("  bootsel - Restart (use esptool/DTR-RTS auto-reset to flash)");
     Serial.println("  help    - Show this help message");
     Serial.println("  CTRL+C  - Exit current mode and return to REPL");
+    Serial.println("\r\nMonitor app (protocol v2):");
+    Serial.println("  hello           - Identity block (@proto/@fw/@chip/@mac/@boot/@rst/@end)");
+    Serial.println("  ping            - @pong <boot> <uptimeMs> <phase>, also while monitoring");
+    Serial.println("  state           - @state boot|repl|monitor|command");
+    Serial.println("  get cfg         - Machine-readable config block");
+    Serial.println("  set cfg ts=1    - Set absolute values (mirror, portrait, ts, colors)");
+    Serial.println("  bye             - End the session and return to the logo");
+}
+
+/* Machine-readable session (serial protocol v2)
+ *
+ * Every line here is additive: the legacy output ('FW:', 'Notice:', the POST
+ * format) keeps its exact bytes, so XboxPostcodeMonitor and anything parsing the
+ * log are unaffected. A session only becomes v2 after 'hello', which is also the
+ * only way a human terminal ever sees an '@' line.
+ */
+
+void printCfgMachine() {
+    Serial.printf("@cfg mirror=%u portrait=%u ts=%u colors=%u sda=%u scl=%u\r\n",
+                  cfg.isDisplayMirrored() ? 1 : 0,
+                  cfg.isRotationPortrait() ? 1 : 0,
+                  cfg.isPostPrintTimestamps() ? 1 : 0,
+                  cfg.isSerialPrintColors() ? 1 : 0,
+                  cfg.getXboxSdaPin(),
+                  cfg.getXboxSclPin());
+}
+
+// What the firmware is doing right now, for the app's board card. 'boot' is the
+// splash/credits; 'monitor' means the POST loop owns the port (codes may or may
+// not be arriving - the app knows that from the log itself); 'command' is a
+// one-shot REPL action still running.
+const char *currentPhaseName() {
+    if (!bootFinished) {
+        return "boot";
+    }
+
+    switch (runtimeState.getCurrentState()) {
+        case STATE_POST_MONITOR:
+            return "monitor";
+        case STATE_REPL:
+        case STATE_RETURN_TO_REPL:
+            return "repl";
+        default:
+            return "command";
+    }
+}
+
+// Finer grain for the app's "what is it doing" line. 'monitor' alone cannot tell
+// a wait animation from a console that is already streaming codes, and that is
+// the difference the operator wants to see while nothing shows up in the log.
+const char *currentPhaseDetail() {
+    if (!bootFinished) {
+        return "splash";
+    }
+
+    switch (runtimeState.getCurrentState()) {
+        case STATE_POST_MONITOR:
+            if (appGuideActive) {
+                return "guide";
+            }
+            if (monitorSawCode) {
+                return "codes";
+            }
+            if (postAnimRunning) {
+                return "anim";
+            }
+            if (postAnimHolding) {
+                return "idle";
+            }
+            return "wait";
+        case STATE_REPL:
+        case STATE_RETURN_TO_REPL:
+            return "prompt";
+        default:
+            return "work";
+    }
+}
+
+// One round trip that answers everything the app asks for at connect: firmware,
+// board identity and configuration. The '@end' sentinel is the fix for the old
+// contract, where the app had to guess that 'config' had finished printing.
+void printHello() {
+    char mac[18];
+    platformMacString(mac, sizeof(mac));
+
+    Serial.println("@proto 2");
+    Serial.println("@dev xpost32");
+    Serial.printf("@fw %s\r\n", FW_VERSION);
+    Serial.printf("@build %lu\r\n", (unsigned long)BUILD_DATE);
+    // Chip revision is encoded as major*100 + minor, so 4 on a C3 is r0.4.
+    Serial.printf("@chip %s r%u.%u %ucore\r\n",
+                  ESP.getChipModel(),
+                  ESP.getChipRevision() / 100,
+                  ESP.getChipRevision() % 100,
+                  ESP.getChipCores());
+    Serial.printf("@mac %s\r\n", mac);
+    Serial.printf("@boot %lu\r\n", (unsigned long)deviceBootCounter);
+    Serial.printf("@rst %s\r\n", platformResetReasonName());
+    Serial.printf("@state %s %s\r\n", currentPhaseName(), currentPhaseDetail());
+    Serial.printf("@uptime %lu\r\n", (unsigned long)millis());
+#if DISPLAY_USES_SW_I2C
+    Serial.printf("@display ssd1306 %ux%u present=%u ackfail=%lu\r\n",
+                  runtimeState.display()->getDisplayWidth(),
+                  runtimeState.display()->getDisplayHeight(),
+                  displayPresent ? 1 : 0,
+                  (unsigned long)displaySwI2cNackCount());
+#else
+    Serial.printf("@display ssd1306 %ux%u present=%u\r\n",
+                  runtimeState.display()->getDisplayWidth(),
+                  runtimeState.display()->getDisplayHeight(),
+                  displayPresent ? 1 : 0);
+#endif
+    Serial.printf("@queue dropped=%lu\r\n",
+                  (unsigned long)runtimeState.getTotalDroppedCodeCount());
+    printCfgMachine();
+    Serial.println("@end");
+
+    proto2Active = true;
+}
+
+enum CfgKey : uint8_t { CFG_KEY_MIRROR, CFG_KEY_PORTRAIT, CFG_KEY_TS, CFG_KEY_COLORS };
+
+// Absolute setters, unlike the legacy toggles: retrying a 'set cfg' line cannot
+// flip the setting back, which is what made the app stop sending 'colors'.
+// Parsed in two passes so an unknown key leaves the config untouched instead of
+// half-applied.
+bool applyCfgSet(const char *args) {
+    constexpr uint8_t MAX_TOKENS = 8;
+    CfgKey keys[MAX_TOKENS];
+    bool values[MAX_TOKENS];
+    uint8_t count = 0;
+
+    char buf[REPL_BUFFER_SIZE];
+    strncpy(buf, args, sizeof(buf) - 1);
+    buf[sizeof(buf) - 1] = '\0';
+
+    for (char *tok = strtok(buf, " "); tok != nullptr; tok = strtok(nullptr, " ")) {
+        if (count >= MAX_TOKENS) {
+            return false;
+        }
+
+        char *eq = strchr(tok, '=');
+        if (eq == nullptr) {
+            return false;
+        }
+        *eq = '\0';
+
+        const char *key = tok;
+        const char *value = eq + 1;
+        if (strcmp(key, "mirror") == 0) {
+            keys[count] = CFG_KEY_MIRROR;
+        } else if (strcmp(key, "portrait") == 0) {
+            keys[count] = CFG_KEY_PORTRAIT;
+        } else if (strcmp(key, "ts") == 0) {
+            keys[count] = CFG_KEY_TS;
+        } else if (strcmp(key, "colors") == 0) {
+            keys[count] = CFG_KEY_COLORS;
+        } else {
+            return false;
+        }
+
+        if (strcmp(value, "1") == 0) {
+            values[count] = true;
+        } else if (strcmp(value, "0") == 0) {
+            values[count] = false;
+        } else {
+            return false;
+        }
+        count++;
+    }
+
+    if (count == 0) {
+        return false;
+    }
+
+    for (uint8_t i = 0; i < count; i++) {
+        switch (keys[i]) {
+            case CFG_KEY_MIRROR:
+                cfg.setDisplayMirrored(values[i]);
+                runtimeState.display()->setMirroring(values[i]);
+                break;
+            case CFG_KEY_PORTRAIT:
+                cfg.setRotationPortrait(values[i]);
+                runtimeState.display()->setRotation(
+                    values[i] ? DISPLAY_PORTRAIT : DISPLAY_LANDSCAPE);
+                break;
+            case CFG_KEY_TS:
+                cfg.setPostPrintTimestamps(values[i]);
+                break;
+            case CFG_KEY_COLORS:
+                cfg.setSerialPrintColors(values[i]);
+                break;
+        }
+    }
+    return true;
+}
+
+// Shared by the REPL and the monitor. Returns true when the line was consumed,
+// so the caller does not fall through to "Unknown command".
+bool executeMachineCommand() {
+    if (strcmp(inputBuffer, "hello") == 0) {
+        printHello();
+        // A v2 host is a monitor app by definition (the REPL never sends hello),
+        // and it is the earliest sign of a session now that the app handshakes
+        // with 'hello' instead of 'version'. The guide itself is drawn by the
+        // monitor, not here: see appGuideDrawn.
+        appGuideActive = true;
+        appGuideDrawn = false;
+        return true;
+    }
+    if (strcmp(inputBuffer, "proto 2") == 0) {
+        proto2Active = true;
+        Serial.println("@ok proto 2");
+        return true;
+    }
+    if (strcmp(inputBuffer, "ping") == 0) {
+        // The phase rides along with the heartbeat: the app then knows the board
+        // is alive *and* what it is doing without a second command.
+        Serial.printf("@pong %lu %lu %s %s\r\n",
+                      (unsigned long)deviceBootCounter, (unsigned long)millis(),
+                      currentPhaseName(), currentPhaseDetail());
+        return true;
+    }
+    if (strcmp(inputBuffer, "state") == 0) {
+        Serial.printf("@state %s %s\r\n", currentPhaseName(), currentPhaseDetail());
+        Serial.println("@end");
+        return true;
+    }
+    if (strcmp(inputBuffer, "bye") == 0) {
+        Serial.println("@ok bye");
+        proto2Active = false;
+        appGuideActive = false;
+        appGuideDrawn = false;
+        if (runtimeState.getCurrentState() == STATE_POST_MONITOR) {
+            // Re-enter the monitor from scratch (panel cleared, logo replayed)
+            // instead of leaving the last POST code frozen on the glass.
+            postMonitorRunning = false;
+            runtimeState.setCurrentState(STATE_POST_MONITOR);
+        } else {
+            runtimeState.setCurrentState(STATE_RETURN_TO_REPL);
+        }
+        return true;
+    }
+    if (strcmp(inputBuffer, "get cfg") == 0) {
+        printCfgMachine();
+        Serial.println("@end");
+        return true;
+    }
+    if (strncmp(inputBuffer, "set cfg ", 8) == 0) {
+        if (applyCfgSet(inputBuffer + 8)) {
+            Serial.println("@ok set");
+            printCfgMachine();
+            Serial.println("@end");
+        } else {
+            Serial.println("!err bad_args set cfg");
+        }
+        return true;
+    }
+    return false;
 }
 
 void trimReplBuffer() {
@@ -403,6 +684,14 @@ void trimReplBuffer() {
 void executeReplCommand() {
     trimReplBuffer();
     if (inputBuffer[0] == '\0') {
+        return;
+    }
+
+    // Protocol v2 lines are checked first: they are exact whole-line matches, so
+    // they cannot shadow a legacy command.
+    if (executeMachineCommand()) {
+        inputLen = 0;
+        inputBuffer[0] = '\0';
         return;
     }
 
@@ -460,6 +749,7 @@ void handleRepl() {
     // right here instead of only after the next command line.
     if (c == CTRL_C) {
         appGuideActive = false;
+        appGuideDrawn = false;
         Serial.print(">> ");
         return;
     }
@@ -479,8 +769,11 @@ void handleRepl() {
         return;
     }
 
-    // Letters for command names, digits + space for "i2c0 <sda> <scl>"-style args
-    if (isalnum((unsigned char)c) || c == ' ') {
+    // Letters for command names, digits + space for "i2c0 <sda> <scl>"-style args,
+    // and the punctuation 'set cfg key=value' needs (the echo has to match what
+    // was typed, otherwise the app's raw log shows a command that never existed).
+    if (isalnum((unsigned char)c) || c == ' ' || c == '=' || c == '-' || c == '_'
+        || c == '.' || c == ':') {
         if (inputLen < REPL_BUFFER_SIZE - 1) {
             inputBuffer[inputLen++] = c;
             inputBuffer[inputLen] = '\0';
@@ -496,6 +789,66 @@ void handleRepl() {
         // state returns to the REPL; printing here too would duplicate it.
         if (runtimeState.getCurrentState() == STATE_REPL) {
             Serial.print(">> ");
+        }
+    }
+}
+
+// Defined with the receiver glue further down; the monitor has to reset the
+// timestamp from here.
+inline bool sendToReceiver(uint32_t msg);
+
+// While not in the REPL: the legacy single-char shortcuts when no app owns the
+// port, or line-based v2 commands once it does. Reading a byte at a time here is
+// also what lets a CTRL+C land within one loop iteration and leave the monitor.
+void handleMonitorInput() {
+    while (Serial.available()) {
+        const int ch = Serial.read();
+
+        if (ch == CTRL_C) {
+            appGuideActive = false;
+            appGuideDrawn = false;
+            proto2Active = false;
+            inputLen = 0;
+            inputBuffer[0] = '\0';
+            runtimeState.setCurrentState(STATE_RETURN_TO_REPL);
+            return;
+        }
+
+        if (!proto2Active) {
+            switch (ch) {
+                case 'r':
+                    sendToReceiver(RESET_TIMESTAMP);
+                    Serial.println("Resetting timestamp");
+                    break;
+                case 'l':
+                    runtimeState.setCurrentState(STATE_LAST_CODES);
+                    break;
+                default:
+                    break;
+            }
+            continue;
+        }
+
+        if (ch == '\r' || ch == '\n') {
+            if (inputLen > 0) {
+                inputBuffer[inputLen] = '\0';
+                trimReplBuffer();
+                if (inputBuffer[0] != '\0' && !executeMachineCommand()) {
+                    Serial.println("!err unknown_command");
+                }
+                inputLen = 0;
+                inputBuffer[0] = '\0';
+            }
+            continue;  // the LF of a CRLF is an empty line, not a new command
+        }
+
+        // Letters, digits and the punctuation of "set cfg key=value"; anything
+        // else (stray echo, escape sequences) is ignored instead of being
+        // executed by accident mid-session.
+        if ((isalnum((unsigned char)ch) || ch == ' ' || ch == '=' || ch == '-' || ch == '_'
+             || ch == '.' || ch == ':')
+            && inputLen < REPL_BUFFER_SIZE - 1) {
+            inputBuffer[inputLen++] = (char)ch;
         }
     }
 }
@@ -620,7 +973,10 @@ void setup() {
         sendToReceiver(packSetI2C0PinsMsg(cfg.getXboxSdaPin(), cfg.getXboxSclPin()));
     }
 
-    if (runtimeState.begin()) {
+    deviceBootCounter = platformBootCount();
+
+    displayPresent = runtimeState.begin();
+    if (displayPresent) {
         Serial.printf("SSD1306 Display detected :) (I2C address 0x%02X, %ux%u)\r\n",
                       runtimeState.display()->getAddress(),
                       runtimeState.display()->getDisplayWidth(),
@@ -665,6 +1021,9 @@ void setup() {
 #endif
         Serial.println("POST Reader I2C");
     }
+
+    // From here on '@state' reports repl/monitor instead of boot.
+    bootFinished = true;
 }
 
 void loop() {
@@ -695,10 +1054,12 @@ void loop() {
                 runtimeState.clearPostCodeQueue();
                 runtimeState.resetTimestamp();
                 runtimeState.display()->clear();
+                monitorSawCode = false;
                 if (appGuideActive) {
                     // A monitor app is attached: keep its guide up rather than
                     // replaying the logo it just replaced.
                     showAppGuide();
+                    appGuideDrawn = true;
                 } else {
                     startPostAnim();
                 }
@@ -715,8 +1076,20 @@ void loop() {
                     // The console is talking, so the "connect the app" steps are
                     // done: a later 'post' should get the logo back.
                     appGuideActive = false;
+                    appGuideDrawn = false;
+                    monitorSawCode = true;
                     printCode(currentSegData.code, currentSegData.flavor, currentSegData.timestamp);
                 }
+            }
+
+            // A host can attach to a board that is already monitoring, in which
+            // case the monitor-start block above does not run again. Paint the
+            // guide here, once, so both paths behave the same.
+            if (appGuideActive && !appGuideDrawn) {
+                postAnimRunning = false;
+                postAnimHolding = false;
+                showAppGuide();
+                appGuideDrawn = true;
             }
 
             servicePostAnim();
@@ -812,27 +1185,11 @@ void loop() {
         }
     }
 
-    // Check for CTRL+C
+    // Outside the REPL: CTRL+C, the legacy r/l shortcuts, and the line-based
+    // protocol commands while a monitor app owns the port.
     if (runtimeState.getCurrentState() != STATE_RETURN_TO_REPL
-        && runtimeState.getCurrentState() != STATE_REPL
-        && Serial.available())
-    {
-        int ch = Serial.read();
-
-        switch (ch) {
-            case CTRL_C:
-                // Same as in the REPL: a new session drops the previous guide.
-                appGuideActive = false;
-                runtimeState.setCurrentState(STATE_RETURN_TO_REPL);
-                break;
-            case 'r':
-                sendToReceiver(RESET_TIMESTAMP);
-                Serial.println("Resetting timestamp");
-                break;
-            case 'l':
-                runtimeState.setCurrentState(STATE_LAST_CODES);
-                break;
-        }
+        && runtimeState.getCurrentState() != STATE_REPL) {
+        handleMonitorInput();
     }
 }
 
