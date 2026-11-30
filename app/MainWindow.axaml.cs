@@ -3,6 +3,7 @@ using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using XPost32Monitor.Localization;
 using XPost32Monitor.Services;
@@ -38,6 +39,8 @@ public partial class MainWindow : Window
         HelpButton.Click += (_, _) => new HelpDialog(_viewModel.Texts).ShowDialog(this);
         SaveLogButton.Click += async (_, _) => await _viewModel.SaveLogAsync();
         ClearLogButton.Click += (_, _) => _viewModel.ClearLog();
+        ConsolePhotoButton.Click += (_, _) => _viewModel.ShowConsolePhoto();
+        ConsoleWiringButton.Click += (_, _) => _viewModel.ShowConsoleWiring();
         AutoScrollButton.Click += OnAutoScrollClicked;
         DebugButton.Click += (_, _) => _viewModel.ShowDebugDialog();
         Closing += (_, _) => _viewModel.Shutdown();
@@ -77,6 +80,27 @@ public partial class MainWindow : Window
         {
             ConnectButton.IsEnabled = true;
         }
+    }
+
+    /// <summary>
+    /// The card picture is the way into the enlarged view: the wiring drawings are
+    /// unreadable at thumbnail size and the model list leaves no room to grow them.
+    /// </summary>
+    private void OnConsoleImagePressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        if (_viewModel.ConsoleImage is not IImage image)
+        {
+            return;
+        }
+
+        _ = new ImageViewerDialog(_viewModel.ConsoleImageTitle, image, _viewModel.Texts.ZoomHint)
+            .ShowDialog(this);
+        e.Handled = true;
     }
 
     private async void OnSettingsClicked(object? sender, RoutedEventArgs e)

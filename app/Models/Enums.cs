@@ -26,6 +26,21 @@ public sealed record ConsoleModel(ConsoleType Type, string Code, string DisplayN
     /// </summary>
     public string ImageUri => $"avares://XPost32Monitor/Assets/consoles/{Code.ToLowerInvariant()}.png";
 
+    /// <summary>
+    /// Where the ESP32 clips into this console (Assets/connections/*.png). The OG and the S
+    /// expose the same FACET pads on the same board outline, so they share one drawing
+    /// instead of a duplicated 400 kB file.
+    /// </summary>
+    public string WiringUri => $"avares://XPost32Monitor/Assets/connections/{WiringFile}.png";
+
+    private string WiringFile => Code switch
+    {
+        "XOP" or "XOS" => "one-og-s",
+        "XOX" => "one-x",
+        "XSS" => "series-s",
+        _ => "series-x",
+    };
+
     public static readonly ConsoleModel[] All =
     [
         new(ConsoleType.XboxOnePhat, "XOP", "Xbox One (Phat)"),

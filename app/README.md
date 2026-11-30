@@ -37,9 +37,15 @@ The window is split by **owner**, so the ESP32 side and the Xbox side never mix:
   card shows an empty state instead of stale values. MAC, boot counter, reset reason and uptime are deliberately
   not shown: they are diagnostic facts nobody acts on, and they doubled the card height.
 - **Xbox console card** (right) - the console model as five single-choice buttons (One
-  Phat/S/X, Series S/X) with the photo of the selected one beside them, plus a one-line
-  summary of the last code. Log actions (*Save log*, *Clear log*) live in the log header,
-  because that is what they act on.
+  Phat/S/X, Series S/X), plus a one-line summary of the last code. Beside them two tabs
+  share one slot: *Consola* (default) shows the photo of the selected model to confirm it
+  is the box on the bench, *Conexión* shows where the ESP32 clips into that same model
+  (`Assets/connections/`; the One Phat and One S share the drawing because they expose the
+  same pads). The tab is a view, not a selection: it survives a model change. The tabs are
+  right-aligned in the card title row so the card keeps the height of the board card; the
+  picture is clickable and opens a viewer with wheel zoom (1-6x), double click (1x/2.5x) and
+  scroll bars, because the wiring drawings are unreadable at thumbnail size. Log actions
+  (*Save log*, *Clear log*) live in the log header, because that is what they act on.
 - **Log** below both cards, with its own actions, and a footer with the catalogue and app
   version only.
 - **Help** (header) opens a scrollable guide with the wiring photos: FACET/AARDVARK pads per

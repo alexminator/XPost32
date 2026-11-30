@@ -62,6 +62,10 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
 	private ConsoleModel _selectedConsole = ConsoleModel.All[0];
 
+	// Which tab the console card shows: false = the console photo (default, it confirms
+	// the chosen model), true = where the ESP32 clips into that same console.
+	private bool _consoleShowsWiring;
+
 	private LogEntry? _selectedLogEntry;
 
 	private string _lastConnectedFirmware = string.Empty;
@@ -92,7 +96,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
 	private int _versionClicks;
 
-	private readonly Dictionary<ConsoleType, IImage> _consoleImages = new Dictionary<ConsoleType, IImage>();
+	// Keyed by asset URI, so the photo and the wiring drawing of the same model cache apart.
+	private readonly Dictionary<string, IImage> _consoleImages = new Dictionary<string, IImage>();
 
 	private HashSet<string> _knownPortKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -178,24 +183,59 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 			if (SetField(ref _selectedConsole, value ?? ConsoleModel.All[0], "SelectedConsoleModel"))
 			{
 				OnPropertyChanged("ConsoleImage");
+				OnPropertyChanged("ConsoleImageTitle");
 			}
 		}
 	}
+
+	public bool ConsoleShowsPhoto => !_consoleShowsWiring;
+
+	public bool ConsoleShowsWiring => _consoleShowsWiring;
+
+	/// <summary>Photo tab: the console itself, to confirm the selected model.</summary>
+	public void ShowConsolePhoto()
+	{
+		SetConsoleView(wiring: false);
+	}
+
+	/// <summary>Wiring tab: the ESP32 installation drawing for the selected model.</summary>
+	public void ShowConsoleWiring()
+	{
+		SetConsoleView(wiring: true);
+	}
+
+	private void SetConsoleView(bool wiring)
+	{
+		if (_consoleShowsWiring == wiring)
+		{
+			return;
+		}
+		_consoleShowsWiring = wiring;
+		OnPropertyChanged("ConsoleShowsPhoto");
+		OnPropertyChanged("ConsoleShowsWiring");
+		OnPropertyChanged("ConsoleImage");
+		OnPropertyChanged("ConsoleImageTitle");
+	}
+
+	/// <summary>Caption of the enlarged view: the model and which of the two drawings it is.</summary>
+	public string ConsoleImageTitle =>
+		$"{SelectedConsoleModel.DisplayName} · {(_consoleShowsWiring ? Texts.ConsoleTabWiring : Texts.ConsoleTabPhoto)}";
 
 	public IImage? ConsoleImage
 	{
 		get
 		{
-			if (_consoleImages.TryGetValue(SelectedConsoleModel.Type, out IImage value))
+			string uri = _consoleShowsWiring ? SelectedConsoleModel.WiringUri : SelectedConsoleModel.ImageUri;
+			if (_consoleImages.TryGetValue(uri, out IImage value))
 			{
 				return value;
 			}
 			try
 			{
-				using Stream stream = AssetLoader.Open(new Uri(SelectedConsoleModel.ImageUri), (Uri)null);
-				Bitmap val = new Bitmap(stream);
-				_consoleImages[SelectedConsoleModel.Type] = (IImage)(object)val;
-				return (IImage?)(object)val;
+				using Stream stream = AssetLoader.Open(new Uri(uri), (Uri)null);
+				Bitmap bitmap = new Bitmap(stream);
+				_consoleImages[uri] = bitmap;
+				return bitmap;
 			}
 			catch (Exception)
 			{
@@ -235,13 +275,13 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		get
 		{
 			NoticeKind noticeKind = _noticeKind;
-			string result = noticeKind switch
+			string icon = noticeKind switch
 			{
 				NoticeKind.Warning => "!", 
 				NoticeKind.Error => "×", 
 				_ => "i", 
 			};
-			return result;
+			return icon;
 		}
 	}
 
@@ -273,16 +313,16 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 	{
 		get
 		{
-			string result;
+			string firmware;
 			if (string.IsNullOrEmpty(_monitor.FirmwareVersion))
 			{
-				result = string.Empty;
+				firmware = string.Empty;
 			}
 			else
 			{
-				result = (string.IsNullOrEmpty(_monitor.BuildDate) ? _monitor.FirmwareVersion : (_monitor.FirmwareVersion + " · " + _monitor.BuildDate));
+				firmware = (string.IsNullOrEmpty(_monitor.BuildDate) ? _monitor.FirmwareVersion : (_monitor.FirmwareVersion + " · " + _monitor.BuildDate));
 			}
-			return result;
+			return firmware;
 		}
 	}
 
@@ -409,11 +449,11 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 				OnLine(line);
 			}), default(DispatcherPriority));
 		};
-		_monitor.StatusChanged += (string text) =>
+		_monitor.StatusChanged += (string status) =>
 		{
 			Dispatcher.UIThread.Post((Action)(() =>
 			{
-				OnStatus(text);
+				OnStatus(status);
 			}), default(DispatcherPriority));
 		};
 		_monitor.Disconnected += (DisconnectReason reason) =>
@@ -459,26 +499,26 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 	{
 		string previousPath = SelectedPort?.DevicePath;
 		string previousName = SelectedPort?.Name;
-		List<PortInfo> list = VisiblePorts(available);
+		List<PortInfo> visiblePorts = VisiblePorts(available);
 		Ports.Clear();
-		foreach (PortInfo item in list)
+		foreach (PortInfo port in visiblePorts)
 		{
-			Ports.Add(item);
+			Ports.Add(port);
 		}
 		if (HasBoard && (object)_connectedPort != null)
 		{
-			PortInfo portInfo = Ports.FirstOrDefault((PortInfo p) => PortKey(p) == PortKey(_connectedPort)) ?? Ports.FirstOrDefault((PortInfo p) => string.Equals(p.Name, _connectedPort.Name, StringComparison.OrdinalIgnoreCase)) ?? _connectedPort;
-			if (!object.Equals(portInfo, _selectedPort))
+			PortInfo connectedPort = Ports.FirstOrDefault((PortInfo p) => PortKey(p) == PortKey(_connectedPort)) ?? Ports.FirstOrDefault((PortInfo p) => string.Equals(p.Name, _connectedPort.Name, StringComparison.OrdinalIgnoreCase)) ?? _connectedPort;
+			if (!object.Equals(connectedPort, _selectedPort))
 			{
-				_selectedPort = portInfo;
+				_selectedPort = connectedPort;
 				OnPropertyChanged("SelectedPort");
 			}
 		}
 		else
 		{
 			string lastPath = _configuration.Config.LastDevicePath;
-			List<PortInfo> list2 = Ports.Where((PortInfo p) => p.IsEspFamily).ToList();
-			SelectedPort = Ports.FirstOrDefault((PortInfo p) => previousPath != null && p.DevicePath == previousPath) ?? Ports.FirstOrDefault((PortInfo p) => previousName != null && string.Equals(p.Name, previousName, StringComparison.OrdinalIgnoreCase)) ?? Ports.FirstOrDefault((PortInfo p) => !string.IsNullOrEmpty(lastPath) && p.DevicePath == lastPath) ?? ((list2.Count == 1) ? list2[0] : null);
+			List<PortInfo> espPorts = Ports.Where((PortInfo p) => p.IsEspFamily).ToList();
+			SelectedPort = Ports.FirstOrDefault((PortInfo p) => previousPath != null && p.DevicePath == previousPath) ?? Ports.FirstOrDefault((PortInfo p) => previousName != null && string.Equals(p.Name, previousName, StringComparison.OrdinalIgnoreCase)) ?? Ports.FirstOrDefault((PortInfo p) => !string.IsNullOrEmpty(lastPath) && p.DevicePath == lastPath) ?? ((espPorts.Count == 1) ? espPorts[0] : null);
 		}
 		ShowSelectionNotice(clearWarnings: false);
 	}
@@ -495,10 +535,10 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		{
 			return string.Format(Texts.StatusPortReady, SelectedPort.Name);
 		}
-		List<string> list = (from p in Ports
+		List<string> boardNames = (from p in Ports
 			where p.IsEspFamily
 			select p.Name).ToList();
-		return (list.Count > 1) ? string.Format(Texts.StatusMultipleBoards, string.Join(", ", list)) : Texts.StatusReady;
+		return (boardNames.Count > 1) ? string.Format(Texts.StatusMultipleBoards, string.Join(", ", boardNames)) : Texts.StatusReady;
 	}
 
 	private void WatchPorts()
@@ -512,13 +552,13 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		_vanishedPortKeys.RemoveWhere((string key) => !currentKeys.Contains(key));
 		if (IsConnected && _monitor.IsOpen)
 		{
-			PortInfo portInfo = ports.FirstOrDefault((PortInfo p) => string.Equals(p.Name, _monitor.PortName, StringComparison.OrdinalIgnoreCase)) ?? ports.FirstOrDefault((PortInfo p) => _connectedPortKey != null && PortKey(p) == _connectedPortKey);
-			if ((object)portInfo != null)
+							PortInfo watchedPort = ports.FirstOrDefault((PortInfo p) => string.Equals(p.Name, _monitor.PortName, StringComparison.OrdinalIgnoreCase)) ?? ports.FirstOrDefault((PortInfo p) => _connectedPortKey != null && PortKey(p) == _connectedPortKey);
+			if ((object)watchedPort != null)
 			{
-				bool flag = !string.Equals(_connectedPort?.Name, portInfo.Name, StringComparison.OrdinalIgnoreCase);
-				_connectedPortKey = PortKey(portInfo);
-				_connectedPort = portInfo;
-				if (flag)
+				bool renumbered = !string.Equals(_connectedPort?.Name, watchedPort.Name, StringComparison.OrdinalIgnoreCase);
+				_connectedPortKey = PortKey(watchedPort);
+				_connectedPort = watchedPort;
+				if (renumbered)
 				{
 					RaiseBoardProperties();
 				}
@@ -530,25 +570,25 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 			_monitor.Disconnect(DisconnectReason.DeviceGone);
 		}
 		ReconcileConnection(ports);
-		List<PortInfo> list = VisiblePorts(ports);
-		HashSet<string> visibleKeys = list.Select(PortKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+		List<PortInfo> visiblePorts = VisiblePorts(ports);
+		HashSet<string> visibleKeys = visiblePorts.Select(PortKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
 		_autoAttempted.RemoveWhere((string key) => !visibleKeys.Contains(key));
-		List<PortInfo> list2 = list.Where((PortInfo port) => port.IsEsp32 && !_knownPortKeys.Contains(PortKey(port))).ToList();
-		if (!PortListMatches(list))
+		List<PortInfo> newBoards = visiblePorts.Where((PortInfo port) => port.IsEsp32 && !_knownPortKeys.Contains(PortKey(port))).ToList();
+		if (!PortListMatches(visiblePorts))
 		{
-			ApplyPorts(list);
+			ApplyPorts(visiblePorts);
 		}
 		_knownPortKeys = visibleKeys;
 		if (IsConnected)
 		{
 			UpdateOtherBoardNotice();
 		}
-		if (!IsConnected && !IsBusy && list2.Count != 0)
+		if (!IsConnected && !IsBusy && newBoards.Count != 0)
 		{
-			PortInfo portInfo2 = list2.FirstOrDefault((PortInfo port) => !_autoAttempted.Contains(PortKey(port)) && !_suppressedAutoReconnect.Contains(PortKey(port)));
-			if ((object)portInfo2 != null)
+			PortInfo autoTarget = newBoards.FirstOrDefault((PortInfo port) => !_autoAttempted.Contains(PortKey(port)) && !_suppressedAutoReconnect.Contains(PortKey(port)));
+			if ((object)autoTarget != null)
 			{
-				AutoConnectAsync(portInfo2);
+				AutoConnectAsync(autoTarget);
 			}
 		}
 	}
@@ -620,10 +660,10 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		{
 			return;
 		}
-		List<string> list = (from port in Ports
+		List<string> otherBoards = (from port in Ports
 			where port.IsEspFamily && !IsConnectedPort(port)
 			select port.Name).ToList();
-		if (list.Count == 0)
+		if (otherBoards.Count == 0)
 		{
 			if (_otherBoardNoticeShown)
 			{
@@ -634,18 +674,18 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		else
 		{
 			_otherBoardNoticeShown = true;
-			ShowNotice(string.Format(Texts.StatusOtherBoard, _connectedPort.Name, string.Join(", ", list)), NoticeKind.Warning);
+			ShowNotice(string.Format(Texts.StatusOtherBoard, _connectedPort.Name, string.Join(", ", otherBoards)), NoticeKind.Warning);
 		}
 	}
 
 	private void RememberDevice()
 	{
-		string text = _connectedPort?.DevicePath;
-		if (string.IsNullOrEmpty(text) || text == _configuration.Config.LastDevicePath)
+		string devicePath = _connectedPort?.DevicePath;
+		if (string.IsNullOrEmpty(devicePath) || devicePath == _configuration.Config.LastDevicePath)
 		{
 			return;
 		}
-		_configuration.Config.LastDevicePath = text;
+		_configuration.Config.LastDevicePath = devicePath;
 		try
 		{
 			_configuration.Save();
@@ -676,13 +716,13 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		bool updated = false;
 		if (_configuration.Config.CheckForCodeUpdates && (await _metadata.CheckForUpdatesAsync() & updateIfAvailable))
 		{
-			bool flag = !interactive;
-			bool flag2 = flag;
-			if (!flag2)
+			// Unattended refreshes apply the update; an interactive one asks first.
+			bool applyUpdate = !interactive;
+			if (!applyUpdate)
 			{
-				flag2 = await MessageDialog.AskAsync(_owner, Texts.NewMetadataTitle, Texts.NewMetadataText, Texts.Yes, Texts.Cancel);
+				applyUpdate = await MessageDialog.AskAsync(_owner, Texts.NewMetadataTitle, Texts.NewMetadataText, Texts.Yes, Texts.Cancel);
 			}
-			if (flag2)
+			if (applyUpdate)
 			{
 				try
 				{
@@ -707,12 +747,12 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 			await _metadata.LoadDefinitionsAsync();
 			_metadata.TryLoadLocal();
 		}
-		catch (Exception ex2)
+		catch (Exception ex)
 		{
 			string reason = (hadLocal ? Texts.MetadataLoadFailed : Texts.LocalMetadataMissing);
 			if (interactive)
 			{
-				await MessageDialog.ShowAsync(_owner, Texts.Warning, reason + "\n" + ex2.Message, Texts.Ok);
+				await MessageDialog.ShowAsync(_owner, Texts.Warning, reason + "\n" + ex.Message, Texts.Ok);
 			}
 			else
 			{
@@ -895,55 +935,35 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
 	public string BuildLog()
 	{
-		StringBuilder stringBuilder = new StringBuilder();
-		stringBuilder.AppendLine("=== Metadata ===");
-		StringBuilder stringBuilder2 = stringBuilder;
-		StringBuilder stringBuilder3 = stringBuilder2;
-		StringBuilder.AppendInterpolatedStringHandler handler = new StringBuilder.AppendInterpolatedStringHandler(14, 1, stringBuilder2);
-		handler.AppendLiteral("Console Type: ");
-		handler.AppendFormatted(SelectedConsoleModel.DisplayName);
-		stringBuilder3.AppendLine(ref handler);
-		stringBuilder2 = stringBuilder;
-		StringBuilder stringBuilder4 = stringBuilder2;
-		handler = new StringBuilder.AppendInterpolatedStringHandler(15, 1, stringBuilder2);
-		handler.AppendLiteral("Pico Firmware: ");
-		handler.AppendFormatted(_lastConnectedFirmware);
-		stringBuilder4.AppendLine(ref handler);
-		stringBuilder2 = stringBuilder;
-		StringBuilder stringBuilder5 = stringBuilder2;
-		handler = new StringBuilder.AppendInterpolatedStringHandler(17, 1, stringBuilder2);
-		handler.AppendLiteral("Metadata Update: ");
-		handler.AppendFormatted(MetadataLastUpdate);
-		stringBuilder5.AppendLine(ref handler);
-		stringBuilder2 = stringBuilder;
-		StringBuilder stringBuilder6 = stringBuilder2;
-		handler = new StringBuilder.AppendInterpolatedStringHandler(13, 1, stringBuilder2);
-		handler.AppendLiteral("App Version: ");
-		handler.AppendFormatted(AppVersion);
-		stringBuilder6.AppendLine(ref handler);
-		stringBuilder.AppendLine();
-		stringBuilder.AppendLine("=== Raw Log ===");
+		StringBuilder builder = new StringBuilder();
+		builder.AppendLine("=== Metadata ===");
+		builder.AppendLine($"Console Type: {SelectedConsoleModel.DisplayName}");
+		builder.AppendLine($"Pico Firmware: {_lastConnectedFirmware}");
+		builder.AppendLine($"Metadata Update: {MetadataLastUpdate}");
+		builder.AppendLine($"App Version: {AppVersion}");
+		builder.AppendLine();
+		builder.AppendLine("=== Raw Log ===");
 		foreach (string rawLine in RawLines)
 		{
-			stringBuilder.AppendLine(rawLine.Trim());
+			builder.AppendLine(rawLine.Trim());
 		}
-		stringBuilder.AppendLine();
-		stringBuilder.AppendLine("=== Decoded Log ===");
+		builder.AppendLine();
+		builder.AppendLine("=== Decoded Log ===");
 		foreach (LogEntry entry in Entries)
 		{
-			stringBuilder.AppendLine(entry.FormattedWithTimestamp);
+			builder.AppendLine(entry.FormattedWithTimestamp);
 		}
-		return stringBuilder.ToString();
+		return builder.ToString();
 	}
 
 	public string BuildClipboardText()
 	{
-		StringBuilder stringBuilder = new StringBuilder();
+		StringBuilder builder = new StringBuilder();
 		foreach (LogEntry entry in Entries)
 		{
-			stringBuilder.AppendLine(entry.FormattedWithTimestamp);
+			builder.AppendLine(entry.FormattedWithTimestamp);
 		}
-		return stringBuilder.ToString();
+		return builder.ToString();
 	}
 
 	private void OnLine(string line)
@@ -956,11 +976,11 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		DecodedCode decodedCode = _decoder.Decode(line, SelectedConsoleModel.Type);
 		if (decodedCode != null)
 		{
-			LogEntry item = new LogEntry
+			LogEntry entry = new LogEntry
 			{
 				Decoded = decodedCode
 			};
-			Entries.Add(item);
+			Entries.Add(entry);
 			while (Entries.Count > 5000)
 			{
 				Entries.RemoveAt(0);
@@ -968,11 +988,11 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		}
 	}
 
-	private void OnStatus(string text)
+	private void OnStatus(string status)
 	{
-		if (text == null || text.Length != 0)
+		if (status == null || status.Length != 0)
 		{
-			switch (text)
+			switch (status)
 			{
 			case "monitoring":
 				ShowNotice(Texts.StatusMonitoring, NoticeKind.Info);
@@ -990,7 +1010,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 				ShowNotice(Texts.StatusLinkLost, NoticeKind.Warning);
 				break;
 			default:
-				ShowNotice(text.StartsWith("write:", StringComparison.Ordinal) ? Texts.StatusWriteError : text, NoticeKind.Error);
+				ShowNotice(status.StartsWith("write:", StringComparison.Ordinal) ? Texts.StatusWriteError : status, NoticeKind.Error);
 				break;
 			}
 		}
@@ -1022,12 +1042,12 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		OnPropertyChanged("HasConsoleNotice");
 	}
 
-	private void ShowNotice(string text, NoticeKind kind, NoticeActor actor = NoticeActor.Board, bool idleHint = false)
+	private void ShowNotice(string message, NoticeKind kind, NoticeActor actor = NoticeActor.Board, bool idleHint = false)
 	{
-		_noticeIsIdleHint = idleHint && text.Length > 0;
-		if (!(text == _noticeText) || kind != _noticeKind || actor != _noticeActor)
+		_noticeIsIdleHint = idleHint && message.Length > 0;
+		if (!(message == _noticeText) || kind != _noticeKind || actor != _noticeActor)
 		{
-			_noticeText = text;
+			_noticeText = message;
 			_noticeKind = kind;
 			_noticeActor = actor;
 			OnPropertyChanged("NoticeText");
@@ -1041,13 +1061,13 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
 	private string ActorName(NoticeActor actor)
 	{
-		string result = actor switch
+		string actorName = actor switch
 		{
 			NoticeActor.App => Texts.ActorApp, 
 			NoticeActor.Console => Texts.ActorConsole, 
 			_ => Texts.ActorBoard, 
 		};
-		return result;
+		return actorName;
 	}
 
 	private void ClearNotice()
@@ -1082,14 +1102,14 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		List<string> otherBoards = (from p in Ports
 			where p.IsEspFamily && (previous == null || !string.Equals(p.Name, previous.Name, StringComparison.OrdinalIgnoreCase))
 			select p.Name).ToList();
-		string text = reason switch
+		string notice = reason switch
 		{
 			DisconnectReason.DeviceGone => Texts.StatusCableLost, 
 			DisconnectReason.LinkLost => Texts.StatusLinkLost, 
 			DisconnectReason.User when otherBoards.Count != 0 => string.Format(Texts.StatusDisconnectedOther, string.Join(", ", otherBoards)), 
 			_ => Texts.StatusDisconnected, 
 		};
-		ShowNotice(text, (reason != DisconnectReason.User) ? NoticeKind.Warning : NoticeKind.Info);
+		ShowNotice(notice, (reason != DisconnectReason.User) ? NoticeKind.Warning : NoticeKind.Info);
 	}
 
 	private void ReconcileConnection(IReadOnlyList<PortInfo> available)
@@ -1102,13 +1122,13 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		{
 			if (!IsConnected)
 			{
-				PortInfo portInfo = available.FirstOrDefault((PortInfo p) => string.Equals(p.Name, _monitor.PortName, StringComparison.OrdinalIgnoreCase)) ?? (((object)_connectedPort != null) ? available.FirstOrDefault((PortInfo p) => PortKey(p) == PortKey(_connectedPort)) : null);
-				_connectedPort = portInfo ?? (string.IsNullOrEmpty(_monitor.PortName) ? null : new PortInfo(_monitor.PortName, null));
+				PortInfo matchingPort = available.FirstOrDefault((PortInfo p) => string.Equals(p.Name, _monitor.PortName, StringComparison.OrdinalIgnoreCase)) ?? (((object)_connectedPort != null) ? available.FirstOrDefault((PortInfo p) => PortKey(p) == PortKey(_connectedPort)) : null);
+				_connectedPort = matchingPort ?? (string.IsNullOrEmpty(_monitor.PortName) ? null : new PortInfo(_monitor.PortName, null));
 				_connectedPortKey = _connectedPort?.DevicePath ?? _connectedPort?.Name;
 				IsConnected = true;
-				if ((object)portInfo != null && !object.Equals(_selectedPort, portInfo))
+				if ((object)matchingPort != null && !object.Equals(_selectedPort, matchingPort))
 				{
-					_selectedPort = portInfo;
+					_selectedPort = matchingPort;
 					OnPropertyChanged("SelectedPort");
 				}
 				ShowNotice(Texts.StatusMonitoring, NoticeKind.Info);

@@ -167,15 +167,30 @@
       <!-- Console card: the Xbox side only. The model prompt and the "no codes yet"
            reminder live in the header notice, so the card holds the picker and nothing
            else to read. The five models are a single-choice button list because the
-           model is a property of the console on the bench, not a search; the photo
-           beside it is the confirmation that the right one is selected. -->
+           model is a property of the console on the bench, not a search; beside it the
+           photo is the confirmation that the right one is selected. The two tabs share
+           that slot: "Consola" (default) shows the box, "Conexión" shows where the
+           ESP32 clips in for the same model, so the picker keeps driving both.
+           The tabs ride in the title row, right-aligned: as a row of their own they
+           made the card taller than the board card beside it. -->
       <Border Grid.Column="1" Classes="panel">
         <Grid RowDefinitions="Auto,*" RowSpacing="8">
-          <TextBlock Text="{Binding Texts.ConsoleSection}" Classes="section"
-                     VerticalAlignment="Center" />
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="{Binding Texts.ConsoleSection}" Classes="section"
+                       VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"
+                        VerticalAlignment="Center">
+              <Button x:Name="ConsolePhotoButton" Classes="viewTab"
+                      Classes.active="{Binding ConsoleShowsPhoto}"
+                      Content="{Binding Texts.ConsoleTabPhoto}" />
+              <Button x:Name="ConsoleWiringButton" Classes="viewTab"
+                      Classes.active="{Binding ConsoleShowsWiring}"
+                      Content="{Binding Texts.ConsoleTabWiring}" />
+            </StackPanel>
+          </Grid>
 
           <Grid Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="12"
-                VerticalAlignment="Top">
+                VerticalAlignment="Center">
             <ListBox x:Name="ConsoleBox" Classes="segmented"
                      ItemsSource="{Binding ConsoleModels}"
                      SelectedItem="{Binding SelectedConsoleModel, Mode=TwoWay}"
@@ -193,7 +208,11 @@
               </ListBox.ItemTemplate>
             </ListBox>
 
-            <Border Grid.Column="1" Classes="consoleThumb">
+            <!-- The thumbnail is a handle, not just a picture: the drawings are
+                 dense, so a click opens the viewer where they can be zoomed. -->
+            <Border Grid.Column="1" Classes="consoleThumb" Cursor="Hand"
+                    ToolTip.Tip="{Binding Texts.ConsoleZoomTip}"
+                    PointerPressed="OnConsoleImagePressed">
               <Image Source="{Binding ConsoleImage}" Stretch="Uniform"
                      Height="156" HorizontalAlignment="Center" />
             </Border>

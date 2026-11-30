@@ -130,7 +130,17 @@ both. `version` keeps setting `appGuideActive` for the legacy path.
 
 `MainWindow` is split by owner: a port bar (picker/Refresh/Connect only), an ESP32 board
 card fed by the v2 identity + heartbeat, a separate Xbox console card (model, save/clear
-log, last code) and the log. Board facts live in the board card; the header carries the
+log, last code) and the log. The console card's image slot has two tabs, *Consola*
+(default) and *Conexión*: the first shows `Assets/consoles/<code>.png` to confirm the
+chosen model, the second `Assets/connections/*.png` with where the ESP32 clips into that
+same model (the One Phat and One S share one drawing - same FACET pads - via
+`ConsoleModel.WiringFile`). They are a view, not a selection: `_consoleShowsWiring`
+survives a model change, and `ConsoleImage` caches per asset URI so both stay loaded. The
+tabs sit right-aligned in the card's title row, not on a row of their own, which kept the
+card from growing past the board card beside it. Clicking the picture opens
+`Views/ImageViewerDialog` (wheel zoom 1-6x, double click 1x/2.5x, scroll bars to pan): the
+drawings are dense - FACET pad numbers, SDA/SCL labels - and at card size they are not
+readable, while the model list leaves no width to scale them in place. Board facts live in the board card; the header carries the
 app's voice as notices, each prefixed with its actor (`ESP32:`, `Consola Xbox:`, `App:`) and
 a severity badge (blue info, amber warning, red error via `noticeIcon-*`). `NoticeText` is
 the one-line status, and while a session is open with no code yet a second `ConsoleNoticeText`

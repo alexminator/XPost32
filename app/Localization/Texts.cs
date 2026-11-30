@@ -151,6 +151,11 @@ public sealed class Texts
     public string ConsoleSection => T("ConsoleSection");
     public string ConsoleActionHint => T("ConsoleActionHint");
     public string ConsoleLastCode => T("ConsoleLastCode");
+    // The two views of the console card: the box on the bench or where the ESP32 clips in.
+    public string ConsoleTabPhoto => T("ConsoleTabPhoto");
+    public string ConsoleTabWiring => T("ConsoleTabWiring");
+    public string ConsoleZoomTip => T("ConsoleZoomTip");
+    public string ZoomHint => T("ZoomHint");
 
     // Who is talking in the header notice: the board, the console or the app itself.
     public string ActorApp => T("ActorApp");
@@ -286,6 +291,10 @@ public sealed class Texts
         ["ConsoleSection"] = "Consola Xbox",
         ["ConsoleActionHint"] = "Elige el modelo y enciende o reinicia la consola.",
         ["ConsoleLastCode"] = "último",
+        ["ConsoleTabPhoto"] = "Consola",
+        ["ConsoleTabWiring"] = "Conexión",
+        ["ConsoleZoomTip"] = "Clic para ampliar",
+        ["ZoomHint"] = "Rueda del ratón: zoom · doble clic: 1× / 2,5× · Esc: cerrar",
         ["ActorApp"] = "App",
         ["ActorBoard"] = "ESP32",
         ["ActorConsole"] = "Consola Xbox",
@@ -419,6 +428,10 @@ public sealed class Texts
         ["ConsoleSection"] = "Xbox console",
         ["ConsoleActionHint"] = "Pick the model and turn the console on or restart it.",
         ["ConsoleLastCode"] = "last",
+        ["ConsoleTabPhoto"] = "Console",
+        ["ConsoleTabWiring"] = "Wiring",
+        ["ConsoleZoomTip"] = "Click to enlarge",
+        ["ZoomHint"] = "Mouse wheel: zoom · double click: 1× / 2.5× · Esc: close",
         ["ActorApp"] = "App",
         ["ActorBoard"] = "ESP32",
         ["ActorConsole"] = "Xbox console",
@@ -552,6 +565,10 @@ public sealed class Texts
         ["ConsoleSection"] = "Console Xbox",
         ["ConsoleActionHint"] = "Escolha o modelo e ligue ou reinicie o console.",
         ["ConsoleLastCode"] = "último",
+        ["ConsoleTabPhoto"] = "Console",
+        ["ConsoleTabWiring"] = "Conexão",
+        ["ConsoleZoomTip"] = "Clique para ampliar",
+        ["ZoomHint"] = "Roda do mouse: zoom · duplo clique: 1× / 2,5× · Esc: fechar",
         ["ActorApp"] = "App",
         ["ActorBoard"] = "ESP32",
         ["ActorConsole"] = "Console Xbox",

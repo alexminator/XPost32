@@ -374,6 +374,42 @@
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
+    <!-- Console card tabs (Consola / Conexión): both fill the same slot, so the active
+         one carries the accent and reads as "what am I looking at", not as an action. -->
+    <Style Selector="Button.viewTab">
+      <Setter Property="Background" Value="{DynamicResource AppButtonBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="14,3" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+
+    <Style Selector="Button.viewTab:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AppButtonHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+      <Setter Property="TextElement.Foreground" Value="{DynamicResource AppTextBrush}" />
+    </Style>
+
+    <Style Selector="Button.viewTab.active">
+      <Setter Property="Background" Value="{DynamicResource AppAccentBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppAccentTextBrush}" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+
+    <Style Selector="Button.viewTab.active:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AppAccentHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppAccentTextBrush}" />
+      <Setter Property="TextElement.Foreground" Value="White" />
+    </Style>
+
+    <Style Selector="Button.viewTab.active:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AppAccentHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppAccentTextBrush}" />
+      <Setter Property="TextElement.Foreground" Value="White" />
+    </Style>
+
     <Style Selector="Border.helpPhoto">
       <Setter Property="Background" Value="{DynamicResource AppPanelAltBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
