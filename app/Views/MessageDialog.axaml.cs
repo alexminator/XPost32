@@ -18,6 +18,13 @@ public partial class MessageDialog : Window
     public static async Task ShowAsync(Window? owner, string title, string message, string okText) =>
         await ShowCoreAsync(owner, title, message, okText, cancelText: null, linkText: null, linkUrl: null);
 
+    /// <summary>
+    /// One-button dialog whose answer means "do it". Used when the action is a restart:
+    /// closing with the window chrome returns false, so the app stays open.
+    /// </summary>
+    public static async Task<bool> ConfirmAsync(Window? owner, string title, string message, string okText) =>
+        await ShowCoreAsync(owner, title, message, okText, cancelText: null, linkText: null, linkUrl: null);
+
     public static async Task<bool> AskAsync(
         Window? owner,
         string title,
@@ -71,8 +78,11 @@ public partial class MessageDialog : Window
             dialog.LinkButton.Content = linkText;
             dialog.LinkButton.IsVisible = true;
             // One accent button per dialog: the download is the action worth
-            // looking at, OK is just the way out.
+            // looking at, OK is just the way out. Falling back to the bare
+            // Fluent button would also bring its white surface back, so take the
+            // neutral weight explicitly.
             dialog.OkButton.Classes.Remove("primary");
+            dialog.OkButton.Classes.Add("quiet");
             dialog.LinkButton.Click += (_, _) =>
             {
                 dialog.OpenLink();

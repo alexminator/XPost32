@@ -15,10 +15,9 @@ public partial class ConfigurationDialog : Window
             return;
         }
 
-        bool languageChanged;
         try
         {
-            languageChanged = viewModel.Save();
+            viewModel.Save();
         }
         catch (Exception ex)
         {
@@ -26,19 +25,7 @@ public partial class ConfigurationDialog : Window
             return;
         }
 
-        App.ApplyTheme(viewModel.SelectedTheme.Value);
-
-        var owner = Owner as Window;
         Close();
-
-        if (languageChanged && owner is not null)
-        {
-            await MessageDialog.ShowAsync(
-                owner,
-                viewModel.Texts.RestartRequired,
-                viewModel.Texts.LanguageChanged,
-                viewModel.Texts.Ok);
-        }
     }
 
     private void OnCancelClicked(object? sender, RoutedEventArgs e) => Close();

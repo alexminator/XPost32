@@ -1,11 +1,13 @@
 using System.Collections.Specialized;
 using System.Diagnostics;
+using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Input;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using XPost32Monitor.Localization;
+using XPost32Monitor.Models;
 using XPost32Monitor.Services;
 using XPost32Monitor.Utils;
 using XPost32Monitor.ViewModels;
@@ -37,6 +39,7 @@ public partial class MainWindow : Window
         ConnectButton.Click += OnConnectClicked;
         SettingsButton.Click += OnSettingsClicked;
         HelpButton.Click += (_, _) => new HelpDialog(_viewModel.Texts).ShowDialog(this);
+        ThemeButton.Click += (_, _) => _viewModel.ToggleTheme();
         SaveLogButton.Click += async (_, _) => await _viewModel.SaveLogAsync();
         ClearLogButton.Click += (_, _) => _viewModel.ClearLog();
         ConsolePhotoButton.Click += (_, _) => _viewModel.ShowConsolePhoto();
@@ -83,24 +86,81 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// The card picture is the way into the enlarged view: the wiring drawings are
-    /// unreadable at thumbnail size and the model list leaves no room to grow them.
+    /// The magnifier in the thumbnail's corner is the way into the enlarged view: the
+    /// wiring drawings are unreadable at card size and the model list leaves no room
+    /// to grow them.
     /// </summary>
-    private void OnConsoleImagePressed(object? sender, PointerPressedEventArgs e)
+    private void OnConsoleZoomClicked(object? sender, RoutedEventArgs e)
     {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-        {
-            return;
-        }
-
         if (_viewModel.ConsoleImage is not IImage image)
         {
             return;
         }
 
-        _ = new ImageViewerDialog(_viewModel.ConsoleImageTitle, image, _viewModel.Texts.ZoomHint)
-            .ShowDialog(this);
-        e.Handled = true;
+        _ = new ImageViewerDialog(_viewModel.ConsoleImageTitle, image).ShowDialog(this);
+    }
+
+    /// <summary>
+    /// The header flag opens the language flyout and saves on pick. The texts are built
+    /// at startup, so the switch itself still needs a restart (as it did in the dialog).
+    /// </summary>
+    private async void OnLanguageSelected(object? sender, RoutedEventArgs e)
+    {
+        LanguageButton.Flyout?.Hide();
+
+        if (sender is not Button { Tag: string code } || !_viewModel.SetLanguage(code))
+        {
+            return;
+        }
+
+        bool restart = await MessageDialog.ConfirmAsync(
+            this,
+            _viewModel.Texts.RestartRequired,
+            _viewModel.Texts.LanguageChanged,
+            _viewModel.Texts.Restart);
+
+        if (restart)
+        {
+            RestartApplication();
+        }
+    }
+
+    /// <summary>
+    /// Closes and relaunches the app. The UI strings are built at startup, so the new
+    /// language only takes effect in a fresh process; the port is released first so the
+    /// new instance does not race the old one for the COM.
+    /// </summary>
+    private void RestartApplication()
+    {
+        try
+        {
+            string? path = Environment.ProcessPath;
+            if (string.IsNullOrEmpty(path))
+            {
+                return;
+            }
+
+            Process.Start(new ProcessStartInfo(path)
+            {
+                UseShellExecute = true,
+                WorkingDirectory = AppContext.BaseDirectory,
+            });
+
+            // Only once the new copy is up: shutting down the view model stops the port
+            // watcher and closes the serial port, and there is no coming back from that.
+            _viewModel.Shutdown();
+        }
+        catch (Exception)
+        {
+            // Could not launch the new copy: stay open rather than leaving the user
+            // with no window.
+            return;
+        }
+
+        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            desktop.Shutdown();
+        }
     }
 
     private async void OnSettingsClicked(object? sender, RoutedEventArgs e)
@@ -142,6 +202,24 @@ public partial class MainWindow : Window
             _logScroller.Viewport.Height);
 
         AutoScrollButton.IsVisible = !_autoScroll.AutoScroll && _viewModel.Entries.Count > 0;
+    }
+
+    /// <summary>
+    /// An error card in the summary is a shortcut back to its row: by the time it is
+    /// read the log may hold thousands of lines, and the row with the full description
+    /// is the one the user wants to keep.
+    /// </summary>
+    private void OnSummaryErrorClicked(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as StyledElement)?.DataContext is SessionErrorRow row)
+        {
+            _viewModel.SelectError(row);
+        }
+
+        if (_viewModel.SelectedLogEntry is { } entry)
+        {
+            LogList.ScrollIntoView(entry);
+        }
     }
 
     private void OnAutoScrollClicked(object? sender, RoutedEventArgs e)

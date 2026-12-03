@@ -10,6 +10,22 @@
 
   <Window.Resources>
     <converters:BooleanNegationConverter x:Key="BooleanNegationConverter" />
+
+    <!-- Real flag artwork from assets/flags/*.svg, rasterised to 4:3 PNGs so the app
+         keeps its Avalonia-only dependencies. Templates, not shared controls: each
+         flag is shown twice (current-language chip and menu entry) and a single
+         visual cannot have two parents. -->
+    <DataTemplate x:Key="SpanishFlagTemplate">
+      <Image Source="avares://XPost32Monitor/Assets/flags/es.png" Stretch="Fill" />
+    </DataTemplate>
+
+    <DataTemplate x:Key="EnglishFlagTemplate">
+      <Image Source="avares://XPost32Monitor/Assets/flags/us.png" Stretch="Fill" />
+    </DataTemplate>
+
+    <DataTemplate x:Key="PortugueseFlagTemplate">
+      <Image Source="avares://XPost32Monitor/Assets/flags/pt.png" Stretch="Fill" />
+    </DataTemplate>
   </Window.Resources>
 
   <!-- The window is split by owner, not by widget: the top rows connect and
@@ -21,8 +37,15 @@
 
     <Border Grid.Row="0" Classes="header">
       <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto" ColumnSpacing="16">
-        <Image Source="avares://XPost32Monitor/Assets/brand/xpost32-logo.png"
-               Height="44" Stretch="Uniform" VerticalAlignment="Center" />
+        <!-- Two wordmarks, one per theme: the stock one has a silver "32" that
+             disappears on a light green field, so the light theme loads the variant
+             with that "32" recoloured deep green. Same canvas, so nothing shifts. -->
+        <Grid VerticalAlignment="Center">
+          <Image Source="avares://XPost32Monitor/Assets/brand/xpost32-logo.png"
+                 Height="44" Stretch="Uniform" IsVisible="{Binding IsDarkTheme}" />
+          <Image Source="avares://XPost32Monitor/Assets/brand/xpost32-logo-light.png"
+                 Height="44" Stretch="Uniform" IsVisible="{Binding IsLightTheme}" />
+        </Grid>
         <Border Grid.Column="1" Classes="divider" />
         <StackPanel Grid.Column="2" Spacing="3" VerticalAlignment="Center">
           <TextBlock Text="{Binding Texts.AppTitle}" Classes="headerTitle" />
@@ -67,10 +90,73 @@
           </Grid>
         </StackPanel>
 
-        <Button Grid.Column="4" x:Name="HelpButton" Classes="secondary"
-                Content="{Binding Texts.Help}" VerticalAlignment="Center" />
-        <Button Grid.Column="5" x:Name="SettingsButton" Classes="secondary"
-                Content="{Binding Texts.Settings}" VerticalAlignment="Center" />
+        <!-- Language and theme are header toggles, not settings. The flag chip shows
+             the active language and drops a small flyout with the other two flags, so
+             a change is one pick instead of a cycle; the sun/moon switches the theme.
+             Help and Settings moved down to the footer. -->
+        <Button Grid.Column="4" x:Name="LanguageButton" Classes="chip"
+                ToolTip.Tip="{Binding LanguageButtonTip}">
+          <Button.Flyout>
+            <Flyout Placement="BottomEdgeAlignedRight">
+              <StackPanel Spacing="1">
+                <Button Classes="langOption" Tag="es-ES" Click="OnLanguageSelected">
+                  <StackPanel Orientation="Horizontal" Spacing="9">
+                    <Border Width="20" Height="15" VerticalAlignment="Center"
+                            BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1"
+                            CornerRadius="2" ClipToBounds="True">
+                      <ContentControl ContentTemplate="{StaticResource SpanishFlagTemplate}" />
+                    </Border>
+                    <TextBlock Text="Español" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+                <Button Classes="langOption" Tag="en-US" Click="OnLanguageSelected">
+                  <StackPanel Orientation="Horizontal" Spacing="9">
+                    <Border Width="20" Height="15" VerticalAlignment="Center"
+                            BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1"
+                            CornerRadius="2" ClipToBounds="True">
+                      <ContentControl ContentTemplate="{StaticResource EnglishFlagTemplate}" />
+                    </Border>
+                    <TextBlock Text="English" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+                <Button Classes="langOption" Tag="pt-BR" Click="OnLanguageSelected">
+                  <StackPanel Orientation="Horizontal" Spacing="9">
+                    <Border Width="20" Height="15" VerticalAlignment="Center"
+                            BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1"
+                            CornerRadius="2" ClipToBounds="True">
+                      <ContentControl ContentTemplate="{StaticResource PortugueseFlagTemplate}" />
+                    </Border>
+                    <TextBlock Text="Português" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+              </StackPanel>
+            </Flyout>
+          </Button.Flyout>
+
+          <Border Width="20" Height="15"
+                  BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1"
+                  CornerRadius="2" ClipToBounds="True">
+            <Grid>
+              <ContentControl IsVisible="{Binding IsSpanishLanguage}"
+                              ContentTemplate="{StaticResource SpanishFlagTemplate}" />
+              <ContentControl IsVisible="{Binding IsEnglishLanguage}"
+                              ContentTemplate="{StaticResource EnglishFlagTemplate}" />
+              <ContentControl IsVisible="{Binding IsPortugueseLanguage}"
+                              ContentTemplate="{StaticResource PortugueseFlagTemplate}" />
+            </Grid>
+          </Border>
+        </Button>
+
+        <Button Grid.Column="5" x:Name="ThemeButton" Classes="chip"
+                ToolTip.Tip="{Binding ThemeButtonTip}">
+          <Grid Width="18" Height="18">
+            <!-- Moon while the dark theme is active, sun while the light one is. -->
+            <Path Classes="themeGlyph" IsVisible="{Binding IsDarkTheme}"
+                  Data="M9.37 5.51A7.35 7.35 0 0 0 9.1 7.5c0 4.08 3.32 7.4 7.4 7.4.68 0 1.35-.09 1.98-.27A6.99 6.99 0 1 1 9.37 5.51zM12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.39 5.39 0 0 1-4.4 2.26 5.4 5.4 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1z" />
+            <Path Classes="themeGlyph" IsVisible="{Binding IsLightTheme}"
+                  Data="M6.76 4.84l-1.8-1.79-1.41 1.41 1.79 1.79 1.42-1.41zM4 10.5H1v2h3v-2zm9-9.95h-2V3.5h2V.55zm7.45 3.91l-1.41-1.41-1.79 1.79 1.41 1.41 1.79-1.79zm-3.21 13.7l1.79 1.8 1.41-1.41-1.8-1.79-1.4 1.4zM20 10.5v2h3v-2h-3zm-8-5c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6-2.69-6-6-6zm-1 16.95h2V19.5h-2v2.95zm-7.45-3.91l1.41 1.41 1.79-1.8-1.41-1.41-1.79 1.8z" />
+          </Grid>
+        </Button>
       </Grid>
     </Border>
 
@@ -169,7 +255,7 @@
            else to read. The five models are a single-choice button list because the
            model is a property of the console on the bench, not a search; beside it the
            photo is the confirmation that the right one is selected. The two tabs share
-           that slot: "Consola" (default) shows the box, "Conexión" shows where the
+           that slot: "Consola" (default) shows the box, "Diagrama" shows where the
            ESP32 clips in for the same model, so the picker keeps driving both.
            The tabs ride in the title row, right-aligned: as a row of their own they
            made the card taller than the board card beside it. -->
@@ -208,47 +294,59 @@
               </ListBox.ItemTemplate>
             </ListBox>
 
-            <!-- The thumbnail is a handle, not just a picture: the drawings are
-                 dense, so a click opens the viewer where they can be zoomed. -->
-            <Border Grid.Column="1" Classes="consoleThumb" Cursor="Hand"
-                    ToolTip.Tip="{Binding Texts.ConsoleZoomTip}"
-                    PointerPressed="OnConsoleImagePressed">
-              <Image Source="{Binding ConsoleImage}" Stretch="Uniform"
-                     Height="156" HorizontalAlignment="Center" />
+            <!-- The drawings are dense, but clicking the picture itself would make
+                 the whole card feel like a button; only the small magnifier in the
+                 bottom-right corner opens the full view. -->
+            <Border Grid.Column="1" Classes="consoleThumb">
+              <Grid>
+                <Image Source="{Binding ConsoleImage}" Stretch="Uniform"
+                       Height="156" HorizontalAlignment="Center" />
+                <Button x:Name="ConsoleZoomButton" Classes="zoomChip"
+                        HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                        ToolTip.Tip="{Binding Texts.ConsoleZoomTip}"
+                        Click="OnConsoleZoomClicked">
+                  <Path Classes="zoomGlyph"
+                        Data="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z" />
+                </Button>
+              </Grid>
             </Border>
           </Grid>
         </Grid>
       </Border>
     </Grid>
 
-    <!-- Log -->
-    <Grid Grid.Row="3" RowDefinitions="Auto,*,Auto" RowSpacing="8">
-      <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="10">
-        <TextBlock Text="{Binding Texts.Log}" FontWeight="Bold" VerticalAlignment="Center"
-                   Foreground="{DynamicResource AppTextBrush}" />
-        <TextBlock Grid.Column="1" Text="{Binding CodeCountText}" Classes="muted"
-                   VerticalAlignment="Center" />
-        <!-- The last code once there is one. The empty-log explanation moved to the
-             header notice, where it names the console as the actor. -->
-        <TextBlock Grid.Column="2" Text="{Binding ConsoleSummary}" Classes="muted"
-                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                   ToolTip.Tip="{Binding ConsoleSummary}" />
-        <Button Grid.Column="3" x:Name="SaveLogButton" Classes="secondary"
-                Content="{Binding Texts.SaveLog}" />
-        <Button Grid.Column="4" x:Name="ClearLogButton" Classes="secondary"
-                Content="{Binding Texts.ClearLog}" />
-        <Button x:Name="AutoScrollButton" Classes="primary pill"
-                Content="{Binding Texts.AutoScroll}" IsVisible="False" />
-      </Grid>
-
-      <Border Grid.Row="1" Classes="panel" Padding="6">
-        <ListBox x:Name="LogList"
-                 ItemsSource="{Binding Entries}"
-                 SelectedItem="{Binding SelectedLogEntry, Mode=TwoWay}"
-                 Background="Transparent" BorderThickness="0">
-          <ListBox.ItemTemplate>
-            <DataTemplate>
-              <StackPanel>
+    <!-- Log and its session summary. The terminal keeps the width it needs; the card
+         on the right answers "what is happening" without scrolling the log. -->
+    <Grid Grid.Row="3" ColumnDefinitions="*,316" ColumnSpacing="12">
+      <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
+        <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="10">
+          <TextBlock Text="{Binding Texts.Log}" FontWeight="Bold" VerticalAlignment="Center"
+                     Foreground="{DynamicResource AppTextBrush}" />
+          <TextBlock Grid.Column="1" Text="{Binding CodeCountText}" Classes="muted"
+                     VerticalAlignment="Center" />
+          <!-- The last code once there is one. The empty-log explanation moved to the
+               header notice, where it names the console as the actor. -->
+          <TextBlock Grid.Column="2" Text="{Binding ConsoleSummary}" Classes="muted"
+                     VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                     ToolTip.Tip="{Binding ConsoleSummary}" />
+          <Button Grid.Column="3" x:Name="SaveLogButton" Classes="secondary"
+                  Content="{Binding Texts.SaveLog}" />
+          <Button Grid.Column="4" x:Name="ClearLogButton" Classes="quiet"
+                  Content="{Binding Texts.ClearLog}" />
+          <Button x:Name="AutoScrollButton" Classes="primary pill"
+                  Content="{Binding Texts.AutoScroll}" IsVisible="False" />
+        </Grid>
+  
+        <Border Grid.Row="1" Classes="panel logPanel" Padding="6">
+          <ListBox x:Name="LogList"
+                   ItemsSource="{Binding Entries}"
+                   SelectedItem="{Binding SelectedLogEntry, Mode=TwoWay}"
+                   Background="Transparent" BorderThickness="0">
+            <ListBox.ItemTemplate>
+              <!-- One line per code, nothing else: the log is the code stream (flavor,
+                   code, catalogue name). The diagnosis is the summary card's job, and
+                   the selected row's full text is the panel under the log. -->
+              <DataTemplate>
                 <Grid ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="10">
                   <TextBlock Text="{Binding TimestampText}"
                              Classes="logText logMono"
@@ -268,59 +366,176 @@
                              Classes="logText logMono"
                              Classes.severity-warning="{Binding IsWarning}"
                              Classes.severity-error="{Binding IsError}"
-                             TextWrapping="Wrap"
-                             IsVisible="{Binding $parent[ListBox].DataContext.IsDescriptionInlineMode, Converter={StaticResource BooleanNegationConverter}}" />
-                  <TextBlock Grid.Column="3" Text="{Binding InlinePreviewText}"
-                             Classes="logText logMono"
-                             Classes.severity-warning="{Binding IsWarning}"
-                             Classes.severity-error="{Binding IsError}"
-                             TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                             IsVisible="{Binding $parent[ListBox].DataContext.IsDescriptionInlineMode}" />
+                             TextWrapping="Wrap" />
                 </Grid>
-
-                <!-- NewLine mode: description always under the code -->
-                <StackPanel IsVisible="{Binding $parent[ListBox].DataContext.IsDescriptionNewLineMode}">
-                  <TextBlock Text="{Binding Description}"
-                             Classes="logText logMono logDescription"
-                             Classes.severity-warning="{Binding IsWarning}"
-                             Classes.severity-error="{Binding IsError}"
-                             TextWrapping="Wrap"
-                             IsVisible="{Binding HasDescription}"
-                             Margin="0,2,0,2" />
-                </StackPanel>
-
-                <!-- Inline mode, expanded: full description of the selected row -->
-                <StackPanel IsVisible="{Binding $parent[ListBox].DataContext.IsDescriptionInlineMode}">
-                  <SelectableTextBlock Text="{Binding Description}"
-                                       Classes="logText logMono logDescription"
-                                       Classes.severity-warning="{Binding IsWarning}"
-                                       Classes.severity-error="{Binding IsError}"
-                                       TextWrapping="Wrap"
-                                       IsVisible="{Binding IsSelected}"
-                                       Margin="0,2,0,2" />
-                </StackPanel>
-              </StackPanel>
-            </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
-      </Border>
-
-      <!-- BottomPanel mode: description of the selected row -->
-      <Border Grid.Row="2" Classes="panel"
-              IsVisible="{Binding IsDescriptionBottomPanelMode}">
-        <StackPanel Spacing="6"
-                    IsVisible="{Binding SelectedLogEntry, Converter={x:Static obj:ObjectConverters.IsNotNull}}">
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <TextBlock Text="{Binding Texts.Timestamp}" Classes="muted" />
-            <TextBlock Text="{Binding SelectedLogEntry.TimestampText}" Classes="logMono muted" />
-            <TextBlock Text="{Binding SelectedLogEntry.CodeText}" Classes="logMono"
-                       Foreground="{DynamicResource AppCodeBrush}" FontWeight="Bold" />
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Border>
+  
+        <!-- Selected row: the one place the full diagnosis of a code is readable. -->
+        <Border Grid.Row="2" Classes="panel"
+                IsVisible="{Binding SelectedLogEntry, Converter={x:Static obj:ObjectConverters.IsNotNull}}">
+          <StackPanel Spacing="6">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Text="{Binding Texts.Timestamp}" Classes="muted" />
+              <TextBlock Text="{Binding SelectedLogEntry.TimestampText}" Classes="logMono muted" />
+              <TextBlock Text="{Binding SelectedLogEntry.CodeText}" Classes="logMono"
+                         Foreground="{DynamicResource AppCodeBrush}" FontWeight="Bold" />
+            </StackPanel>
+            <SelectableTextBlock Text="{Binding SelectedLogEntry.Description}"
+                                 TextWrapping="Wrap" Classes="logMono"
+                                 Foreground="{DynamicResource AppTextBrush}" />
           </StackPanel>
-          <SelectableTextBlock Text="{Binding SelectedLogEntry.Description}"
-                               TextWrapping="Wrap" Classes="logMono"
-                               Foreground="{DynamicResource AppTextBrush}" />
-        </StackPanel>
-      </Border>
+        </Border>
+      </Grid>
+
+    <!-- Session summary: the same lines as the log, aggregated per flavor. Each errored
+         flavor keeps its own card (a later code must not bury it) and clicking a card
+         selects that row in the log, which is the "where do I look" half of a diagnosis. -->
+    <Border Grid.Column="1" Classes="panel">
+      <Grid RowDefinitions="Auto,*" RowSpacing="10">
+        <TextBlock Text="{Binding Texts.SummaryTitle}" Classes="section" />
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+          <!-- Right inset: Fluent's scrollbar floats over the content, so without this
+               gutter it covered the counters and the "hace Ns" labels. -->
+          <StackPanel Spacing="12" Margin="0,0,12,0">
+
+            <StackPanel Spacing="4">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Ellipse Classes="sessionDot"
+                         Classes.session-receiving="{Binding SessionIsReceiving}"
+                         Classes.session-inactive="{Binding SessionIsInactive}"
+                         Classes.session-stopped="{Binding SessionIsStopped}" />
+                <TextBlock Text="{Binding SessionStateText}" Classes="summaryState" />
+              </StackPanel>
+              <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto"
+                    ColumnSpacing="8" RowSpacing="2">
+                <TextBlock Text="{Binding Texts.SessionStarted}" Classes="fieldLabel" />
+                <TextBlock Grid.Column="1" Text="{Binding SessionStartedText}"
+                           Classes="summaryValue" />
+                <TextBlock Grid.Row="1" Text="{Binding Texts.SessionElapsed}" Classes="fieldLabel" />
+                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SessionElapsedText}"
+                           Classes="summaryValue" />
+              </Grid>
+            </StackPanel>
+
+            <TextBlock Text="{Binding Texts.SummaryNoSession}" Classes="muted"
+                       TextWrapping="Wrap"
+                       IsVisible="{Binding HasSession, Converter={StaticResource BooleanNegationConverter}}" />
+
+            <StackPanel Spacing="12" IsVisible="{Binding HasSession}">
+
+              <!-- Codes per flavor. The bar is the share of the session, so the POST
+                   order (SMC -> SP -> CPU -> OS) is readable at a glance. -->
+              <StackPanel Spacing="6">
+                <TextBlock Text="{Binding Texts.SummaryFlavors}" Classes="fieldLabel" />
+                <ItemsControl ItemsSource="{Binding FlavorRows}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Grid ColumnDefinitions="18,34,Auto,*" ColumnSpacing="6" Margin="0,2">
+                        <Path Classes="flavorIcon"
+                              Classes.smc="{Binding IsSmc}" Classes.sp="{Binding IsSp}"
+                              Classes.cpu="{Binding IsCpu}" Classes.os="{Binding IsOs}"
+                              Data="{Binding Icon}" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Text="{Binding Label}" Classes="flavorLabel"
+                                   Classes.smc="{Binding IsSmc}" Classes.sp="{Binding IsSp}"
+                                   Classes.cpu="{Binding IsCpu}" Classes.os="{Binding IsOs}" />
+                        <Grid Grid.Column="2" Width="92" Height="6" VerticalAlignment="Center">
+                          <Border Classes="flavorTrack" />
+                          <Rectangle Classes="flavorBar"
+                                     Classes.smc="{Binding IsSmc}" Classes.sp="{Binding IsSp}"
+                                     Classes.cpu="{Binding IsCpu}" Classes.os="{Binding IsOs}"
+                                     Width="{Binding BarWidth}" Height="6"
+                                     RadiusX="3" RadiusY="3" HorizontalAlignment="Left" />
+                        </Grid>
+                        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="5"
+                                    HorizontalAlignment="Right" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding CountText}" Classes="summaryCount" />
+                          <TextBlock Text="{Binding ErrorText}" Classes="summaryErrorFlag"
+                                     IsVisible="{Binding HasErrors}" />
+                        </StackPanel>
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+
+              <StackPanel Spacing="4" IsVisible="{Binding ShowLastCode}">
+                <TextBlock Text="{Binding Texts.SummaryLastCode}" Classes="fieldLabel" />
+                <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8">
+                  <TextBlock Text="{Binding LastCodeFlavorText}" Classes="summaryFlavor" />
+                  <TextBlock Grid.Column="1" Text="{Binding LastCodeHexText}" Classes="summaryCode" />
+                  <TextBlock Grid.Column="2" Text="{Binding LastCodeAgeText}" Classes="fieldLabel"
+                             HorizontalAlignment="Right" />
+                </Grid>
+                <TextBlock Text="{Binding LastCodeNameText}" Classes="summaryName"
+                           TextWrapping="Wrap" IsVisible="{Binding LastCodeHasName}" />
+                <TextBlock Text="{Binding LastCodeDescription}" Classes="summaryDescription"
+                           TextWrapping="Wrap" IsVisible="{Binding LastCodeHasDescription}" />
+              </StackPanel>
+
+              <!-- One card per flavor that errored: a console can fail in SMC and CPU
+                   in the same boot, and a single pinned "last error" hid the other
+                   block. Clicking a card selects that code in the log. -->
+              <StackPanel Spacing="6" IsVisible="{Binding HasSessionError}">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="{Binding Texts.SummaryErrors}" Classes="summaryErrorTitle" />
+                  <TextBlock Grid.Column="1" Text="{Binding ErrorCountText}"
+                             Classes="summaryErrorCount" />
+                </Grid>
+                <ItemsControl ItemsSource="{Binding ErrorRows}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Spacing="6" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Button Classes="summaryErrorCard"
+                              Click="OnSummaryErrorClicked"
+                              ToolTip.Tip="{Binding $parent[Window].DataContext.Texts.SummaryErrorHint}">
+                        <StackPanel Spacing="4">
+                          <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8">
+                            <TextBlock Text="{Binding FlavorText}" Classes="summaryErrorFlavor" />
+                            <TextBlock Grid.Column="1" Text="{Binding CodeHexText}"
+                                       Classes="summaryErrorCode" />
+                            <TextBlock Grid.Column="2" Text="{Binding AgeText}"
+                                       Classes="summaryErrorAge" HorizontalAlignment="Right" />
+                          </Grid>
+                          <TextBlock Text="{Binding NameText}" Classes="summaryErrorName"
+                                     TextWrapping="Wrap" IsVisible="{Binding HasName}" />
+                          <TextBlock Text="{Binding Description}" Classes="summaryErrorDescription"
+                                     TextWrapping="Wrap" IsVisible="{Binding HasDescription}" />
+                        </StackPanel>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+
+              <StackPanel Spacing="5">
+                <TextBlock Text="{Binding Texts.SummaryConnection}" Classes="fieldLabel" />
+                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="3">
+                  <TextBlock Text="{Binding Texts.SummaryLines}" Classes="fieldLabel" />
+                  <TextBlock Grid.Column="1" Text="{Binding LinesReceivedText}" Classes="summaryValue" />
+                  <TextBlock Grid.Row="1" Text="{Binding Texts.SummaryRate}" Classes="fieldLabel" />
+                  <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding CodesPerSecondText}"
+                             Classes="summaryValue" />
+                  <TextBlock Grid.Row="2" Text="{Binding Texts.SummaryDropped}" Classes="fieldLabel" />
+                  <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding DroppedCodesText}"
+                             Classes="summaryValue" Classes.summaryAlarm="{Binding HasDroppedCodes}" />
+                  <TextBlock Grid.Row="3" Text="{Binding Texts.SummaryBoots}" Classes="fieldLabel" />
+                  <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding BootCountText}"
+                             Classes="summaryValue" />
+                </Grid>
+              </StackPanel>
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+    </Border>
     </Grid>
 
     <!-- Footer: catalogue and app, i.e. what belongs to the app itself. Device
@@ -345,17 +560,26 @@
             <TextBlock Text="{Binding AppVersion}" VerticalAlignment="Center"
                        Foreground="{DynamicResource AppTextBrush}" />
           </StackPanel>
-          <Button x:Name="DebugButton" Classes="secondary" Content="{Binding Texts.Debug}"
+          <Button x:Name="DebugButton" Classes="quiet" Content="{Binding Texts.Debug}"
                   IsVisible="{Binding IsDebugUnlocked}" />
         </StackPanel>
 
-        <Button Grid.Column="2" Classes="primary pill" Click="OnSiteClicked"
-                ToolTip.Tip="{Binding Texts.VisitSite}">
-          <StackPanel Orientation="Horizontal" Spacing="7">
-            <TextBlock Text="{Binding Texts.VisitSite}" />
-            <TextBlock Text="&#x2197;" />
-          </StackPanel>
-        </Button>
+        <!-- Help and Settings live here with the rest of the app chrome: the header
+             keeps only the two one-click toggles (language and theme). -->
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8"
+                    VerticalAlignment="Center">
+          <Button x:Name="HelpButton" Classes="quiet"
+                  Content="{Binding Texts.Help}" />
+          <Button x:Name="SettingsButton" Classes="quiet"
+                  Content="{Binding Texts.Settings}" />
+          <Button Classes="primary pill" Click="OnSiteClicked"
+                  ToolTip.Tip="{Binding Texts.VisitSite}">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <TextBlock Text="{Binding Texts.VisitSite}" />
+              <TextBlock Text="&#x2197;" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
       </Grid>
     </Border>
   </Grid>

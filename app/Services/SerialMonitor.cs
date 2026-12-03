@@ -144,6 +144,13 @@ public sealed class SerialMonitor : IDisposable
     /// <summary>Milliseconds since the board booted, refreshed by each heartbeat.</summary>
     public uint UptimeMs { get; private set; }
 
+    /// <summary>
+    /// Codes the firmware had to drop because its receive queue was full, from
+    /// '@queue dropped=N'. The firmware never discards silently, so this is the one
+    /// number that tells whether the session lost anything.
+    /// </summary>
+    public uint QueueDropped { get; private set; }
+
     /// <summary>Increments on every board boot; lets the app spot a restart.</summary>
     public uint BootId { get; private set; }
 
@@ -437,6 +444,7 @@ public sealed class SerialMonitor : IDisposable
         ChipName = MacAddress = ResetReason = DisplayInfo = Phase = PhaseDetail = string.Empty;
         BootId = 0;
         UptimeMs = 0;
+        QueueDropped = 0;
         _portName = string.Empty;
     }
 
@@ -750,6 +758,18 @@ public sealed class SerialMonitor : IDisposable
                 if (uint.TryParse(value, out var uptime))
                 {
                     UptimeMs = uptime;
+                }
+                break;
+
+            case "queue":
+                // "@queue dropped=0": every key is its own token, like '@cfg'.
+                foreach (var token in value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (token.StartsWith("dropped=", StringComparison.Ordinal) &&
+                        uint.TryParse(token["dropped=".Length..], out var dropped))
+                    {
+                        QueueDropped = dropped;
+                    }
                 }
                 break;
 

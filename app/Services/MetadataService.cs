@@ -1,6 +1,7 @@
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using XPost32Monitor.Localization;
 using XPost32Monitor.Models;
 
 namespace XPost32Monitor.Services;
@@ -53,6 +54,10 @@ public sealed class MetadataService
     public IReadOnlyList<OSErrorDefinition> OSErrors { get; private set; } = [];
 
     public bool IsLoaded => _meta is not null;
+
+    // These messages end up inside a dialog, so they follow the configured UI language
+    // instead of leaking the Spanish they used to be hard-coded in.
+    private Texts Strings => Texts.For(_configuration.Config.Language);
 
     private static HttpClient CreateClient()
     {
@@ -123,7 +128,7 @@ public sealed class MetadataService
         }
 
         var remote = await FetchRemoteMetaAsync(cancellationToken)
-            ?? throw new InvalidOperationException("No se pudo descargar meta.json.");
+            ?? throw new InvalidOperationException(Strings.MetaDownloadFailed);
 
         Directory.CreateDirectory(StorageDirectory);
 
@@ -164,7 +169,7 @@ public sealed class MetadataService
     {
         if (_meta is null && !TryLoadLocal())
         {
-            throw new InvalidOperationException("No hay catálogo local.");
+            throw new InvalidOperationException(Strings.MetaNoLocal);
         }
 
         var postCodes = new List<PostCodeDefinition>();
@@ -203,7 +208,7 @@ public sealed class MetadataService
 
         if (missing.Count > 0)
         {
-            throw new FileNotFoundException($"Faltan ficheros del catálogo: {string.Join(", ", missing)}");
+            throw new FileNotFoundException(string.Format(Strings.MetaMissingFiles, string.Join(", ", missing)));
         }
     }
 

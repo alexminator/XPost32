@@ -18,9 +18,6 @@ public sealed class AppConfiguration
 
     public bool ShowTimestamps { get; set; }
 
-    /// <summary>Inline | NewLine | BottomPanel.</summary>
-    public string DescriptionDisplayMode { get; set; } = "NewLine";
-
     /// <summary>Dark | Light | System.</summary>
     public string Theme { get; set; } = "Dark";
 
@@ -35,13 +32,6 @@ public sealed class AppConfiguration
     /// instance path stays, so this is what lets the app preselect the same board.
     /// </summary>
     public string LastDevicePath { get; set; } = string.Empty;
-
-    public static string NormalizeDescriptionMode(string? mode) => mode switch
-    {
-        "Inline" => "Inline",
-        "BottomPanel" => "BottomPanel",
-        _ => "NewLine",
-    };
 
     public static string NormalizeTheme(string? theme) => theme switch
     {

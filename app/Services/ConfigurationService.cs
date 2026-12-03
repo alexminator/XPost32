@@ -50,8 +50,6 @@ public sealed class ConfigurationService
                 if (loaded is not null && loaded.FormatVersion == AppConfiguration.CurrentFormatVersion)
                 {
                     // Older files can carry an invalid enum string; clamp instead of crashing.
-                    loaded.DescriptionDisplayMode =
-                        AppConfiguration.NormalizeDescriptionMode(loaded.DescriptionDisplayMode);
                     loaded.Theme = AppConfiguration.NormalizeTheme(loaded.Theme);
                     return loaded;
                 }

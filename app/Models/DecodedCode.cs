@@ -54,16 +54,9 @@ public sealed class LogEntry : INotifyPropertyChanged
 
     public string? Description => string.IsNullOrEmpty(Decoded.Description) ? null : Decoded.Description;
 
-    public bool HasDescription => Description is not null;
-
     public bool IsWarning => Decoded.Severity == CodeSeverity.Warning;
 
     public bool IsError => Decoded.Severity == CodeSeverity.Error;
-
-    /// <summary>Truncated single-line preview used by the Inline display mode.</summary>
-    public string InlinePreviewText => string.IsNullOrEmpty(Description)
-        ? NameText
-        : string.IsNullOrEmpty(NameText) ? Description : $"{NameText} {Description}";
 
     /// <summary>Original's export format: flavor padded to 4, code padded to 8 hex digits.</summary>
     public string CodeText => string.IsNullOrEmpty(Decoded.Name)

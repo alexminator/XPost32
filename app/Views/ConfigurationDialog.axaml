@@ -11,29 +11,9 @@
     <ScrollViewer Grid.Row="0">
       <StackPanel Spacing="10">
 
-        <TextBlock Classes="section" Text="{Binding Texts.Language}" />
-        <ComboBox Width="220" HorizontalAlignment="Left"
-                  ItemsSource="{Binding Languages}"
-                  SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}">
-          <ComboBox.ItemTemplate>
-            <DataTemplate>
-              <TextBlock Text="{Binding Name}" />
-            </DataTemplate>
-          </ComboBox.ItemTemplate>
-        </ComboBox>
-
-        <TextBlock Classes="section" Text="{Binding Texts.Theme}" Margin="0,8,0,0" />
-        <ComboBox Width="220" HorizontalAlignment="Left"
-                  ItemsSource="{Binding ThemeOptions}"
-                  SelectedItem="{Binding SelectedTheme, Mode=TwoWay}">
-          <ComboBox.ItemTemplate>
-            <DataTemplate>
-              <TextBlock Text="{Binding DisplayName}" />
-            </DataTemplate>
-          </ComboBox.ItemTemplate>
-        </ComboBox>
-
-        <TextBlock Classes="section" Text="{Binding Texts.Updates}" Margin="0,8,0,0" />
+        <!-- Language and theme left this dialog: they are one-click toggles in the
+             header and never needed a Save to apply. -->
+        <TextBlock Classes="section" Text="{Binding Texts.Updates}" />
         <CheckBox Content="{Binding Texts.CheckAppUpdates}" IsChecked="{Binding CheckForAppUpdates}" />
         <CheckBox Content="{Binding Texts.CheckCodeUpdates}" IsChecked="{Binding CheckForCodeUpdates}" />
         <TextBox Text="{Binding CatalogUrl, Mode=TwoWay}"
@@ -47,17 +27,6 @@
 
         <TextBlock Classes="section" Text="{Binding Texts.LogSettings}" Margin="0,8,0,0" />
         <CheckBox Content="{Binding Texts.ShowTimestamps}" IsChecked="{Binding ShowTimestamps}" />
-
-        <TextBlock Classes="section" Text="{Binding Texts.DescriptionSettings}" Margin="0,8,0,0" />
-        <ComboBox Width="240" HorizontalAlignment="Left"
-                  ItemsSource="{Binding DescriptionModes}"
-                  SelectedItem="{Binding SelectedMode, Mode=TwoWay}">
-          <ComboBox.ItemTemplate>
-            <DataTemplate>
-              <TextBlock Text="{Binding DisplayName}" />
-            </DataTemplate>
-          </ComboBox.ItemTemplate>
-        </ComboBox>
       </StackPanel>
     </ScrollViewer>
 

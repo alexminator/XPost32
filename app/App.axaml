@@ -19,16 +19,48 @@
           <SolidColorBrush x:Key="AppAccentHoverBrush">#159215</SolidColorBrush>
           <SolidColorBrush x:Key="AppAccentTextBrush">#6fdd6f</SolidColorBrush>
           <SolidColorBrush x:Key="AppAccentSoftBrush">#1d3a22</SolidColorBrush>
-          <!-- Secondary buttons: neutral surfaces with a green undertone. They must not
-               borrow the accent - a screen full of green reads as one green blob. -->
+          <SolidColorBrush x:Key="AppAccentSoftHoverBrush">#24482a</SolidColorBrush>
+          <SolidColorBrush x:Key="AppAccentSoftPressedBrush">#2b5530</SolidColorBrush>
+          <SolidColorBrush x:Key="AppAccentPressedBrush">#0d6b0d</SolidColorBrush>
+          <!-- Quiet buttons: neutral surfaces with a green undertone, for chrome that
+               must not compete with the actions. -->
           <SolidColorBrush x:Key="AppButtonBrush">#1b241e</SolidColorBrush>
           <SolidColorBrush x:Key="AppButtonHoverBrush">#27342b</SolidColorBrush>
+          <!-- Ink used *on* a filled accent surface (primary buttons, notice glyphs). -->
+          <SolidColorBrush x:Key="AppAccentInkBrush">#ffffff</SolidColorBrush>
+          <!-- Selected row / active tab: on the dark theme the accent fill is the
+               clearest marker and white ink is fine on it. The light theme cannot copy
+               this - white ink is what it forbids - so it overrides the trio below
+               with a tinted surface and deep-green ink instead. -->
+          <SolidColorBrush x:Key="AppSelectionBrush">#107c10</SolidColorBrush>
+          <SolidColorBrush x:Key="AppSelectionHoverBrush">#159215</SolidColorBrush>
+          <SolidColorBrush x:Key="AppSelectionInkBrush">#ffffff</SolidColorBrush>
+          <SolidColorBrush x:Key="AppSelectionBorderBrush">#6fdd6f</SolidColorBrush>
+          <!-- Log well: its own brushes because the severity colours that work on a
+               light card are unreadable inside the terminal-like well. -->
+          <SolidColorBrush x:Key="AppLogBackgroundBrush">#0f1711</SolidColorBrush>
+          <SolidColorBrush x:Key="AppLogBorderBrush">#25362a</SolidColorBrush>
+          <SolidColorBrush x:Key="AppLogTextBrush">#e7f1e9</SolidColorBrush>
+          <SolidColorBrush x:Key="AppLogWarningBrush">#FFA500</SolidColorBrush>
+          <SolidColorBrush x:Key="AppLogErrorBrush">#FF5A5A</SolidColorBrush>
+          <SolidColorBrush x:Key="AppLogHoverBrush">#16241a</SolidColorBrush>
+          <SolidColorBrush x:Key="AppLogSelectionBrush">#223a26</SolidColorBrush>
           <SolidColorBrush x:Key="SeverityInfoBrush">#e7f1e9</SolidColorBrush>
           <!-- Header notice colours: blue info, amber warning, red error. Kept apart
                from the log's brushes because the notice badge needs a saturated fill. -->
           <SolidColorBrush x:Key="SeverityInfoAccentBrush">#4DA3FF</SolidColorBrush>
           <SolidColorBrush x:Key="SeverityWarningBrush">#FFA500</SolidColorBrush>
           <SolidColorBrush x:Key="SeverityErrorBrush">#FF5A5A</SolidColorBrush>
+          <!-- Flavor accents of the session summary. Four muted tones that stay inside
+               the greens family's neighbours, each also carried by an icon and a label so
+               the colour is never the only clue. -->
+          <SolidColorBrush x:Key="FlavorSmcBrush">#7fd0c0</SolidColorBrush>
+          <SolidColorBrush x:Key="FlavorSpBrush">#93d07a</SolidColorBrush>
+          <SolidColorBrush x:Key="FlavorCpuBrush">#86b4ff</SolidColorBrush>
+          <SolidColorBrush x:Key="FlavorOsBrush">#b9a7e8</SolidColorBrush>
+          <!-- Red-tinted surface of the pinned error block; the border and text reuse
+               SeverityErrorBrush. -->
+          <SolidColorBrush x:Key="AppSummaryErrorBrush">#2a1416</SolidColorBrush>
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Dark">
@@ -44,36 +76,147 @@
           <SolidColorBrush x:Key="AppAccentHoverBrush">#159215</SolidColorBrush>
           <SolidColorBrush x:Key="AppAccentTextBrush">#6fdd6f</SolidColorBrush>
           <SolidColorBrush x:Key="AppAccentSoftBrush">#1d3a22</SolidColorBrush>
+          <SolidColorBrush x:Key="AppAccentSoftHoverBrush">#24482a</SolidColorBrush>
+          <SolidColorBrush x:Key="AppAccentSoftPressedBrush">#2b5530</SolidColorBrush>
+          <SolidColorBrush x:Key="AppAccentPressedBrush">#0d6b0d</SolidColorBrush>
+          <!-- Quiet buttons: see the Default dictionary. -->
           <SolidColorBrush x:Key="AppButtonBrush">#1b241e</SolidColorBrush>
           <SolidColorBrush x:Key="AppButtonHoverBrush">#27342b</SolidColorBrush>
+          <!-- Ink used *on* the accent fill (primary buttons, active tabs, selected
+               rows). Dark theme keeps it white; the light theme uses a tinted green
+               because it forbids pure white surfaces. -->
+          <SolidColorBrush x:Key="AppAccentInkBrush">#ffffff</SolidColorBrush>
+          <!-- See the Default dictionary: dark keeps the accent fill, the light theme
+               overrides these three. -->
+          <SolidColorBrush x:Key="AppSelectionBrush">#107c10</SolidColorBrush>
+          <SolidColorBrush x:Key="AppSelectionHoverBrush">#159215</SolidColorBrush>
+          <SolidColorBrush x:Key="AppSelectionInkBrush">#ffffff</SolidColorBrush>
+          <SolidColorBrush x:Key="AppSelectionBorderBrush">#6fdd6f</SolidColorBrush>
+          <!-- Log well: its own brushes because the severity colours that work on a
+               light card are unreadable inside the terminal-like well. -->
+          <SolidColorBrush x:Key="AppLogBackgroundBrush">#0f1711</SolidColorBrush>
+          <SolidColorBrush x:Key="AppLogBorderBrush">#25362a</SolidColorBrush>
+          <SolidColorBrush x:Key="AppLogTextBrush">#e7f1e9</SolidColorBrush>
+          <SolidColorBrush x:Key="AppLogWarningBrush">#FFA500</SolidColorBrush>
+          <SolidColorBrush x:Key="AppLogErrorBrush">#FF5A5A</SolidColorBrush>
+          <SolidColorBrush x:Key="AppLogHoverBrush">#16241a</SolidColorBrush>
+          <SolidColorBrush x:Key="AppLogSelectionBrush">#223a26</SolidColorBrush>
           <SolidColorBrush x:Key="SeverityInfoBrush">#e7f1e9</SolidColorBrush>
           <SolidColorBrush x:Key="SeverityInfoAccentBrush">#4DA3FF</SolidColorBrush>
           <SolidColorBrush x:Key="SeverityWarningBrush">#FFA500</SolidColorBrush>
           <SolidColorBrush x:Key="SeverityErrorBrush">#FF5A5A</SolidColorBrush>
+          <!-- See the Default dictionary. -->
+          <SolidColorBrush x:Key="FlavorSmcBrush">#7fd0c0</SolidColorBrush>
+          <SolidColorBrush x:Key="FlavorSpBrush">#93d07a</SolidColorBrush>
+          <SolidColorBrush x:Key="FlavorCpuBrush">#86b4ff</SolidColorBrush>
+          <SolidColorBrush x:Key="FlavorOsBrush">#b9a7e8</SolidColorBrush>
+          <SolidColorBrush x:Key="AppSummaryErrorBrush">#2a1416</SolidColorBrush>
         </ResourceDictionary>
 
-        <!-- Light theme stays green-tinted instead of white: a plain white panel next
-             to the green accents looks like two different apps. -->
+        <!-- Light theme is the same green family in light tones, not an inverted dark
+             palette: every surface is a tint of Xbox green (#107C10). The ramp is
+             deliberately deeper than the first pass - the window is a real sage, the
+             cards sit lighter on top of it and the insets darker - so the layout reads
+             as depth without a single white or grey surface. -->
         <ResourceDictionary x:Key="Light">
-          <SolidColorBrush x:Key="AppBackgroundBrush">#edf4ed</SolidColorBrush>
-          <SolidColorBrush x:Key="AppPanelBrush">#fafdf9</SolidColorBrush>
-          <SolidColorBrush x:Key="AppPanelAltBrush">#e4eee3</SolidColorBrush>
-          <SolidColorBrush x:Key="AppBorderBrush">#c6d8c4</SolidColorBrush>
-          <SolidColorBrush x:Key="AppTextBrush">#16231a</SolidColorBrush>
-          <SolidColorBrush x:Key="AppMutedBrush">#5b6d5e</SolidColorBrush>
-          <SolidColorBrush x:Key="AppCodeBrush">#0b6b0b</SolidColorBrush>
-          <SolidColorBrush x:Key="AppFlavorBrush">#8a5200</SolidColorBrush>
+          <SolidColorBrush x:Key="AppBackgroundBrush">#bdd4b5</SolidColorBrush>
+          <SolidColorBrush x:Key="AppPanelBrush">#dbead4</SolidColorBrush>
+          <SolidColorBrush x:Key="AppPanelAltBrush">#b0cca8</SolidColorBrush>
+          <SolidColorBrush x:Key="AppBorderBrush">#8db184</SolidColorBrush>
+          <SolidColorBrush x:Key="AppTextBrush">#102310</SolidColorBrush>
+          <SolidColorBrush x:Key="AppMutedBrush">#3f5e3f</SolidColorBrush>
+          <SolidColorBrush x:Key="AppCodeBrush">#0a5f0a</SolidColorBrush>
+          <SolidColorBrush x:Key="AppFlavorBrush">#7a4a00</SolidColorBrush>
           <SolidColorBrush x:Key="AppAccentBrush">#107c10</SolidColorBrush>
-          <SolidColorBrush x:Key="AppAccentHoverBrush">#0c650c</SolidColorBrush>
-          <SolidColorBrush x:Key="AppAccentTextBrush">#0b6b0b</SolidColorBrush>
-          <SolidColorBrush x:Key="AppAccentSoftBrush">#dcedd9</SolidColorBrush>
-          <SolidColorBrush x:Key="AppButtonBrush">#f2f7f1</SolidColorBrush>
-          <SolidColorBrush x:Key="AppButtonHoverBrush">#e0ebdf</SolidColorBrush>
-          <SolidColorBrush x:Key="SeverityInfoBrush">#16231a</SolidColorBrush>
+          <SolidColorBrush x:Key="AppAccentHoverBrush">#0c630c</SolidColorBrush>
+          <SolidColorBrush x:Key="AppAccentTextBrush">#0a4f0a</SolidColorBrush>
+          <SolidColorBrush x:Key="AppAccentSoftBrush">#b9d7b1</SolidColorBrush>
+          <SolidColorBrush x:Key="AppAccentSoftHoverBrush">#aacfa2</SolidColorBrush>
+          <SolidColorBrush x:Key="AppAccentSoftPressedBrush">#9dc495</SolidColorBrush>
+          <SolidColorBrush x:Key="AppAccentPressedBrush">#0a550a</SolidColorBrush>
+          <!-- Light mint instead of white: text on the accent fill still reaches 4.8:1
+               (WCAG AA) without a white pixel anywhere on the screen. -->
+          <SolidColorBrush x:Key="AppAccentInkBrush">#eaf7e3</SolidColorBrush>
+          <!-- Selected model / active tab are *not* filled with the accent on this theme:
+               the only ink that stays legible on #107c10 is a near-white mint, which is
+               the one thing the theme forbids. A deeper green surface with dark green
+               bold text is just as loud and keeps 8.5:1. -->
+          <SolidColorBrush x:Key="AppSelectionBrush">#9ecb93</SolidColorBrush>
+          <SolidColorBrush x:Key="AppSelectionHoverBrush">#93c287</SolidColorBrush>
+          <SolidColorBrush x:Key="AppSelectionInkBrush">#0b2a0b</SolidColorBrush>
+          <SolidColorBrush x:Key="AppSelectionBorderBrush">#0a4f0a</SolidColorBrush>
+          <SolidColorBrush x:Key="AppButtonBrush">#cbe2c3</SolidColorBrush>
+          <SolidColorBrush x:Key="AppButtonHoverBrush">#b9d6b0</SolidColorBrush>
+          <!-- The log stays a console: a dark well in the light theme too, with its own
+               light-on-dark severity colours so the codes stay legible. -->
+          <SolidColorBrush x:Key="AppLogBackgroundBrush">#0f1c0e</SolidColorBrush>
+          <SolidColorBrush x:Key="AppLogBorderBrush">#334a2e</SolidColorBrush>
+          <SolidColorBrush x:Key="AppLogTextBrush">#d3e9c9</SolidColorBrush>
+          <SolidColorBrush x:Key="AppLogWarningBrush">#f2c464</SolidColorBrush>
+          <SolidColorBrush x:Key="AppLogErrorBrush">#ff9d92</SolidColorBrush>
+          <SolidColorBrush x:Key="AppLogHoverBrush">#192b18</SolidColorBrush>
+          <SolidColorBrush x:Key="AppLogSelectionBrush">#234020</SolidColorBrush>
+          <SolidColorBrush x:Key="SeverityInfoBrush">#102310</SolidColorBrush>
           <!-- Darker on the light theme so the coloured text and badge stay readable. -->
-          <SolidColorBrush x:Key="SeverityInfoAccentBrush">#1D5FBF</SolidColorBrush>
-          <SolidColorBrush x:Key="SeverityWarningBrush">#8a5200</SolidColorBrush>
-          <SolidColorBrush x:Key="SeverityErrorBrush">#b3261e</SolidColorBrush>
+          <SolidColorBrush x:Key="SeverityInfoAccentBrush">#1d5fbf</SolidColorBrush>
+          <SolidColorBrush x:Key="SeverityWarningBrush">#7a4a00</SolidColorBrush>
+          <SolidColorBrush x:Key="SeverityErrorBrush">#a81e16</SolidColorBrush>
+
+          <!-- Flavor accents darkened for a light card: the dark-theme pastels would
+               wash out on #dbead4 (all four keep >= 4.5:1 against the card). -->
+          <SolidColorBrush x:Key="FlavorSmcBrush">#1f6b5e</SolidColorBrush>
+          <SolidColorBrush x:Key="FlavorSpBrush">#2c6e2c</SolidColorBrush>
+          <SolidColorBrush x:Key="FlavorCpuBrush">#1d4f9f</SolidColorBrush>
+          <SolidColorBrush x:Key="FlavorOsBrush">#5b3f9e</SolidColorBrush>
+          <!-- Light red plate instead of a dark well: the pinned error has to read as a
+               warning, not as a hole in the card. -->
+          <SolidColorBrush x:Key="AppSummaryErrorBrush">#f0d5cf</SolidColorBrush>
+
+          <!-- Fluent chrome that would otherwise fall back to its own light palette.
+               Without these the port ComboBox, its drop-down and the language flyout
+               are white panels inside an otherwise green window. -->
+          <SolidColorBrush x:Key="ComboBoxBackground">#cfe4c7</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver">#c7ddbe</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxBackgroundPressed">#bfd8b6</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxBorderBrush">#8fb083</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver">#6f9a66</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxBorderBrushPressed">#5d8a55</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxForeground">#102310</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxForegroundPointerOver">#102310</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxForegroundPressed">#102310</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxForegroundFocused">#102310</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxForegroundFocusedPressed">#102310</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxPlaceHolderForeground">#3f5e3f</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxDropDownBackground">#d9e9d2</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush">#8fb083</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxDropDownGlyphForeground">#2c4a2b</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxItemForeground">#102310</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxItemBackground">Transparent</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver">#c3dbbb</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxItemForegroundPointerOver">#0a4f0a</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxItemBackgroundPressed">#b9d6b0</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxItemForegroundPressed">#0a4f0a</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected">#b9d7b1</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxItemForegroundSelected">#0a4f0a</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver">#aecfa6</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxItemForegroundSelectedPointerOver">#0a4f0a</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPressed">#a4c79c</SolidColorBrush>
+          <SolidColorBrush x:Key="ComboBoxItemForegroundSelectedPressed">#0a4f0a</SolidColorBrush>
+          <SolidColorBrush x:Key="FlyoutPresenterBackground">#d9e9d2</SolidColorBrush>
+          <SolidColorBrush x:Key="FlyoutBorderThemeBrush">#8fb083</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlBackground">#cfe4c7</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlBackgroundPointerOver">#c7ddbe</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlBackgroundFocused">#d9e9d2</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlBorderBrush">#8fb083</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlBorderBrushPointerOver">#7aa470</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlBorderBrushFocused">#107c10</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlForeground">#102310</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlForegroundPointerOver">#102310</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlForegroundFocused">#102310</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlPlaceholderForeground">#3f5e3f</SolidColorBrush>
+          <SolidColorBrush x:Key="ToolTipBackground">#cfe4c7</SolidColorBrush>
+          <SolidColorBrush x:Key="ToolTipBorderBrush">#8fb083</SolidColorBrush>
+          <SolidColorBrush x:Key="ToolTipForeground">#102310</SolidColorBrush>
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
@@ -163,7 +306,7 @@
     </Style>
 
     <Style Selector="TextBlock.noticeIconGlyph">
-      <Setter Property="Foreground" Value="White" />
+      <Setter Property="Foreground" Value="{DynamicResource AppAccentInkBrush}" />
       <Setter Property="FontSize" Value="11" />
       <Setter Property="FontWeight" Value="Bold" />
       <Setter Property="HorizontalAlignment" Value="Center" />
@@ -203,6 +346,25 @@
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
+    <!-- The log is a terminal, not a card: a dark well in both themes, like the cmd
+         window the codes used to be read in, with its own light-on-dark text colours. -->
+    <Style Selector="Border.panel.logPanel">
+      <Setter Property="Background" Value="{DynamicResource AppLogBackgroundBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppLogBorderBrush}" />
+    </Style>
+
+    <!-- Selection and hover inside the log: the app-wide accent-soft box is a light
+         green and would swallow the log's light text. -->
+    <Style Selector="Border.logPanel ListBoxItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AppLogHoverBrush}" />
+      <Setter Property="TextElement.Foreground" Value="{DynamicResource AppLogTextBrush}" />
+    </Style>
+
+    <Style Selector="Border.logPanel ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AppLogSelectionBrush}" />
+      <Setter Property="TextElement.Foreground" Value="{DynamicResource AppLogTextBrush}" />
+    </Style>
+
     <!-- Same tag as a button: the app version doubles as the debug-tools unlock. -->
     <Style Selector="Button.tag">
       <Setter Property="Foreground" Value="{DynamicResource AppAccentTextBrush}" />
@@ -228,39 +390,80 @@
       <Setter Property="BorderBrush" Value="{DynamicResource AppAccentTextBrush}" />
     </Style>
 
+    <!-- Three button weights, one family. Every action is green because that is the app's
+         accent, and the weights differ in *how much* green they carry instead of switching
+         to grey: `primary` is the filled Xbox green (Connect, the site link), `secondary`
+         the same green as a tinted surface with an accent outline (Refresh, Save log,
+         dialog actions), `quiet` a neutral surface for chrome (Help, Settings, Clear log).
+         All three share the height and centre their content, so a row of buttons lines up
+         even when one of them changes weight. -->
     <Style Selector="Button.primary">
       <Setter Property="Background" Value="{DynamicResource AppAccentBrush}" />
-      <Setter Property="Foreground" Value="White" />
-      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource AppAccentInkBrush}" />
+      <!-- Same tone as the surface: keeps the geometry of the outlined weights without
+           drawing a seam around the fill. -->
+      <Setter Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
 
     <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource AppAccentHoverBrush}" />
-      <Setter Property="TextElement.Foreground" Value="White" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppAccentHoverBrush}" />
+      <Setter Property="TextElement.Foreground" Value="{DynamicResource AppAccentInkBrush}" />
     </Style>
 
     <Style Selector="Button.primary:pressed /template/ ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource AppAccentHoverBrush}" />
-      <Setter Property="TextElement.Foreground" Value="White" />
+      <Setter Property="Background" Value="{DynamicResource AppAccentPressedBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppAccentPressedBrush}" />
+      <Setter Property="TextElement.Foreground" Value="{DynamicResource AppAccentInkBrush}" />
     </Style>
 
-    <!-- Secondary actions stay neutral: only the Xbox green of `primary` marks the actions
-         that talk to the console or leave the app. The explicit surface and border keep them
-         from reading as disabled, and the hover is a lighter neutral - never the accent. -->
     <Style Selector="Button.secondary">
+      <Setter Property="Background" Value="{DynamicResource AppAccentSoftBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AppAccentTextBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
+    <Style Selector="Button.secondary:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AppAccentSoftHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppAccentTextBrush}" />
+      <Setter Property="TextElement.Foreground" Value="{DynamicResource AppAccentTextBrush}" />
+    </Style>
+
+    <Style Selector="Button.secondary:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AppAccentSoftPressedBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppAccentTextBrush}" />
+      <Setter Property="TextElement.Foreground" Value="{DynamicResource AppAccentTextBrush}" />
+    </Style>
+
+    <!-- The old secondary: a neutral surface, kept for chrome that should not read as an
+         action of the session (Help, Settings, Clear log, the debug tools). -->
+    <Style Selector="Button.quiet">
       <Setter Property="Background" Value="{DynamicResource AppButtonBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
 
-    <Style Selector="Button.secondary:pointerover /template/ ContentPresenter">
+    <Style Selector="Button.quiet:pointerover /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource AppButtonHoverBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
       <Setter Property="TextElement.Foreground" Value="{DynamicResource AppTextBrush}" />
     </Style>
 
-    <Style Selector="Button.secondary:pressed /template/ ContentPresenter">
+    <Style Selector="Button.quiet:pressed /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource AppButtonHoverBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
       <Setter Property="TextElement.Foreground" Value="{DynamicResource AppTextBrush}" />
@@ -314,6 +517,238 @@
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
 
+    <!-- Session summary card. -->
+
+    <!-- State dot: green while codes arrive, amber when the session is quiet, muted
+         when there is no session or it was closed. The text beside it always says the
+         same in words, so the colour is not the only signal. -->
+    <Style Selector="Ellipse.sessionDot">
+      <Setter Property="Width" Value="9" />
+      <Setter Property="Height" Value="9" />
+      <Setter Property="Fill" Value="{DynamicResource AppMutedBrush}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <Style Selector="Ellipse.sessionDot.session-receiving">
+      <Setter Property="Fill" Value="{DynamicResource AppCodeBrush}" />
+    </Style>
+
+    <Style Selector="Ellipse.sessionDot.session-inactive">
+      <Setter Property="Fill" Value="{DynamicResource AppFlavorBrush}" />
+    </Style>
+
+    <Style Selector="Ellipse.sessionDot.session-stopped">
+      <Setter Property="Fill" Value="{DynamicResource AppMutedBrush}" />
+    </Style>
+
+    <Style Selector="TextBlock.summaryState">
+      <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <Style Selector="TextBlock.summaryValue">
+      <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+      <Setter Property="FontFamily" Value="Consolas,Menlo,Monospace" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="TextAlignment" Value="Right" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+    </Style>
+
+    <!-- A dropped code is the one number that must not blend in: the firmware reports
+         every drop, and the card turns it red instead of leaving it as a stat. -->
+    <Style Selector="TextBlock.summaryValue.summaryAlarm">
+      <Setter Property="Foreground" Value="{DynamicResource SeverityErrorBrush}" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+
+    <Style Selector="TextBlock.summaryCount">
+      <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+      <Setter Property="FontFamily" Value="Consolas,Menlo,Monospace" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+
+    <Style Selector="TextBlock.summaryErrorFlag">
+      <Setter Property="Foreground" Value="{DynamicResource SeverityErrorBrush}" />
+      <Setter Property="FontFamily" Value="Consolas,Menlo,Monospace" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- Flavor glyphs: one Path each, tinted per flavor. -->
+    <Style Selector="Path.flavorIcon">
+      <Setter Property="Width" Value="13" />
+      <Setter Property="Height" Value="13" />
+      <Setter Property="Stretch" Value="Uniform" />
+      <Setter Property="Fill" Value="{DynamicResource AppMutedBrush}" />
+    </Style>
+
+    <Style Selector="Path.flavorIcon.smc">
+      <Setter Property="Fill" Value="{DynamicResource FlavorSmcBrush}" />
+    </Style>
+
+    <Style Selector="Path.flavorIcon.sp">
+      <Setter Property="Fill" Value="{DynamicResource FlavorSpBrush}" />
+    </Style>
+
+    <Style Selector="Path.flavorIcon.cpu">
+      <Setter Property="Fill" Value="{DynamicResource FlavorCpuBrush}" />
+    </Style>
+
+    <Style Selector="Path.flavorIcon.os">
+      <Setter Property="Fill" Value="{DynamicResource FlavorOsBrush}" />
+    </Style>
+
+    <Style Selector="TextBlock.flavorLabel">
+      <Setter Property="FontFamily" Value="Consolas,Menlo,Monospace" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <Style Selector="TextBlock.flavorLabel.smc">
+      <Setter Property="Foreground" Value="{DynamicResource FlavorSmcBrush}" />
+    </Style>
+
+    <Style Selector="TextBlock.flavorLabel.sp">
+      <Setter Property="Foreground" Value="{DynamicResource FlavorSpBrush}" />
+    </Style>
+
+    <Style Selector="TextBlock.flavorLabel.cpu">
+      <Setter Property="Foreground" Value="{DynamicResource FlavorCpuBrush}" />
+    </Style>
+
+    <Style Selector="TextBlock.flavorLabel.os">
+      <Setter Property="Foreground" Value="{DynamicResource FlavorOsBrush}" />
+    </Style>
+
+    <Style Selector="Border.flavorTrack">
+      <Setter Property="Background" Value="{DynamicResource AppPanelAltBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="3" />
+    </Style>
+
+    <Style Selector="Rectangle.flavorBar">
+      <Setter Property="Fill" Value="{DynamicResource AppMutedBrush}" />
+    </Style>
+
+    <Style Selector="Rectangle.flavorBar.smc">
+      <Setter Property="Fill" Value="{DynamicResource FlavorSmcBrush}" />
+    </Style>
+
+    <Style Selector="Rectangle.flavorBar.sp">
+      <Setter Property="Fill" Value="{DynamicResource FlavorSpBrush}" />
+    </Style>
+
+    <Style Selector="Rectangle.flavorBar.cpu">
+      <Setter Property="Fill" Value="{DynamicResource FlavorCpuBrush}" />
+    </Style>
+
+    <Style Selector="Rectangle.flavorBar.os">
+      <Setter Property="Fill" Value="{DynamicResource FlavorOsBrush}" />
+    </Style>
+
+    <Style Selector="TextBlock.summaryFlavor">
+      <Setter Property="Foreground" Value="{DynamicResource AppAccentTextBrush}" />
+      <Setter Property="FontFamily" Value="Consolas,Menlo,Monospace" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+
+    <Style Selector="TextBlock.summaryCode">
+      <Setter Property="Foreground" Value="{DynamicResource AppCodeBrush}" />
+      <Setter Property="FontFamily" Value="Consolas,Menlo,Monospace" />
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+
+    <Style Selector="TextBlock.summaryName">
+      <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+      <Setter Property="FontFamily" Value="Consolas,Menlo,Monospace" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style Selector="TextBlock.summaryDescription">
+      <Setter Property="Foreground" Value="{DynamicResource AppMutedBrush}" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="LineHeight" Value="15" />
+    </Style>
+
+    <!-- Pinned error: a plate, not a red text line, because it has to stay readable
+         after the code that caused it has scrolled away. Clicking it selects the row. -->
+    <Style Selector="Button.summaryErrorCard">
+      <Setter Property="Background" Value="{DynamicResource AppSummaryErrorBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SeverityErrorBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="10,8" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+
+    <Style Selector="Button.summaryErrorCard:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AppSummaryErrorBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SeverityErrorBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+
+    <Style Selector="Button.summaryErrorCard:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AppSummaryErrorBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SeverityErrorBrush}" />
+    </Style>
+
+    <Style Selector="TextBlock.summaryErrorTitle">
+      <Setter Property="Foreground" Value="{DynamicResource SeverityErrorBrush}" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+
+    <Style Selector="TextBlock.summaryErrorCount">
+      <Setter Property="Foreground" Value="{DynamicResource SeverityErrorBrush}" />
+      <Setter Property="FontFamily" Value="Consolas,Menlo,Monospace" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+
+    <Style Selector="TextBlock.summaryErrorFlavor">
+      <Setter Property="Foreground" Value="{DynamicResource SeverityErrorBrush}" />
+      <Setter Property="FontFamily" Value="Consolas,Menlo,Monospace" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+
+    <Style Selector="TextBlock.summaryErrorCode">
+      <Setter Property="Foreground" Value="{DynamicResource SeverityErrorBrush}" />
+      <Setter Property="FontFamily" Value="Consolas,Menlo,Monospace" />
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+
+    <Style Selector="TextBlock.summaryErrorName">
+      <Setter Property="Foreground" Value="{DynamicResource SeverityErrorBrush}" />
+      <Setter Property="FontFamily" Value="Consolas,Menlo,Monospace" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style Selector="TextBlock.summaryErrorAge">
+      <Setter Property="Foreground" Value="{DynamicResource SeverityErrorBrush}" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Opacity" Value="0.85" />
+    </Style>
+
+    <Style Selector="TextBlock.summaryErrorDescription">
+      <Setter Property="Foreground" Value="{DynamicResource SeverityErrorBrush}" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="LineHeight" Value="15" />
+      <Setter Property="Opacity" Value="0.9" />
+    </Style>
+
     <Style Selector="TextBlock.helpTitle">
       <Setter Property="FontSize" Value="20" />
       <Setter Property="FontWeight" Value="Bold" />
@@ -357,15 +792,20 @@
     </Style>
 
     <Style Selector="ListBox.segmented ListBoxItem:selected /template/ ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource AppAccentBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource AppAccentTextBrush}" />
-      <Setter Property="TextElement.Foreground" Value="White" />
+      <Setter Property="Background" Value="{DynamicResource AppSelectionBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppSelectionBorderBrush}" />
+      <Setter Property="TextElement.Foreground" Value="{DynamicResource AppSelectionInkBrush}" />
+      <!-- Weight, not a brighter ink: the fill plus the outline already mark the row, and
+           SemiBold keeps the model name the first thing read without a white pixel. -->
+      <Setter Property="TextElement.FontWeight" Value="SemiBold" />
     </Style>
 
     <!-- Photo of the selected console: a soft inset so a white/transparent cut-out
          does not float on the card without a frame. -->
     <Style Selector="Border.consoleThumb">
-      <Setter Property="Background" Value="{DynamicResource AppPanelAltBrush}" />
+      <!-- Same tone as the window background: the photo sits in a dark well, not on
+           a lighter panel that made the card read as a second surface. -->
+      <Setter Property="Background" Value="{DynamicResource AppBackgroundBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="8" />
@@ -374,7 +814,77 @@
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
-    <!-- Console card tabs (Consola / Conexión): both fill the same slot, so the active
+    <!-- Magnifier in the console thumbnail's corner: the only hit target that opens the
+         enlarged view, so it stays small and sits over the picture instead of beside it. -->
+    <Style Selector="Button.zoomChip">
+      <Setter Property="Width" Value="26" />
+      <Setter Property="Height" Value="26" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="13" />
+      <Setter Property="Background" Value="{DynamicResource AppPanelBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+
+    <Style Selector="Button.zoomChip:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AppButtonHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+    </Style>
+
+    <Style Selector="Path.zoomGlyph">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="Stretch" Value="Uniform" />
+      <Setter Property="Fill" Value="{DynamicResource AppTextBrush}" />
+    </Style>
+
+    <!-- Header toggles (language flag / theme sun-moon): neutral chips like the
+         secondary buttons, kept small because their icon already says what they do. -->
+    <Style Selector="Button.chip">
+      <Setter Property="Background" Value="{DynamicResource AppButtonBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="MinWidth" Value="40" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+
+    <Style Selector="Button.chip:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AppButtonHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+    </Style>
+
+    <Style Selector="Path.themeGlyph">
+      <Setter Property="Width" Value="18" />
+      <Setter Property="Height" Value="18" />
+      <Setter Property="Stretch" Value="Uniform" />
+      <Setter Property="Fill" Value="{DynamicResource AppTextBrush}" />
+    </Style>
+
+    <!-- Rows of the language flyout: plain rows with the flag and its name, so the pick
+         reads as a list instead of three more buttons. -->
+    <Style Selector="Button.langOption">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="8,5" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+
+    <Style Selector="Button.langOption:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AppButtonHoverBrush}" />
+      <Setter Property="TextElement.Foreground" Value="{DynamicResource AppTextBrush}" />
+    </Style>
+
+    <!-- Console card tabs (Consola / Diagrama): both fill the same slot, so the active
          one carries the accent and reads as "what am I looking at", not as an action. -->
     <Style Selector="Button.viewTab">
       <Setter Property="Background" Value="{DynamicResource AppButtonBrush}" />
@@ -393,21 +903,22 @@
     </Style>
 
     <Style Selector="Button.viewTab.active">
-      <Setter Property="Background" Value="{DynamicResource AppAccentBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource AppAccentTextBrush}" />
-      <Setter Property="Foreground" Value="White" />
+      <Setter Property="Background" Value="{DynamicResource AppSelectionBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppSelectionBorderBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AppSelectionInkBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
 
     <Style Selector="Button.viewTab.active:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource AppAccentHoverBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource AppAccentTextBrush}" />
-      <Setter Property="TextElement.Foreground" Value="White" />
+      <Setter Property="Background" Value="{DynamicResource AppSelectionHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppSelectionBorderBrush}" />
+      <Setter Property="TextElement.Foreground" Value="{DynamicResource AppSelectionInkBrush}" />
     </Style>
 
     <Style Selector="Button.viewTab.active:pressed /template/ ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource AppAccentHoverBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource AppAccentTextBrush}" />
-      <Setter Property="TextElement.Foreground" Value="White" />
+      <Setter Property="Background" Value="{DynamicResource AppSelectionHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AppSelectionBorderBrush}" />
+      <Setter Property="TextElement.Foreground" Value="{DynamicResource AppSelectionInkBrush}" />
     </Style>
 
     <Style Selector="Border.helpPhoto">
@@ -429,27 +940,27 @@
     </Style>
 
     <Style Selector="TextBlock.logText">
-      <Setter Property="Foreground" Value="{DynamicResource SeverityInfoBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AppLogTextBrush}" />
     </Style>
 
     <Style Selector="TextBlock.logText.severity-warning">
-      <Setter Property="Foreground" Value="{DynamicResource SeverityWarningBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AppLogWarningBrush}" />
     </Style>
 
     <Style Selector="TextBlock.logText.severity-error">
-      <Setter Property="Foreground" Value="{DynamicResource SeverityErrorBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AppLogErrorBrush}" />
     </Style>
 
     <Style Selector="SelectableTextBlock.logText">
-      <Setter Property="Foreground" Value="{DynamicResource SeverityInfoBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AppLogTextBrush}" />
     </Style>
 
     <Style Selector="SelectableTextBlock.logText.severity-warning">
-      <Setter Property="Foreground" Value="{DynamicResource SeverityWarningBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AppLogWarningBrush}" />
     </Style>
 
     <Style Selector="SelectableTextBlock.logText.severity-error">
-      <Setter Property="Foreground" Value="{DynamicResource SeverityErrorBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AppLogErrorBrush}" />
     </Style>
 
     <Style Selector="ListBox">

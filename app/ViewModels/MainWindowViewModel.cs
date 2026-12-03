@@ -16,6 +16,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using XPost32Monitor.Localization;
 using XPost32Monitor.Models;
@@ -88,14 +89,42 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
 	private bool _isConnected;
 
+	// Session summary card. The clock runs only while a session is open; the counters
+	// describe what this session received, so trimming the log at MaxEntries must not
+	// touch them (only ClearLog, which starts a new reading, resets the code counters).
+	private static readonly TimeSpan InactiveAfter = TimeSpan.FromSeconds(5);
+
+	private const double RateWindowSeconds = 10;
+
+	private readonly DispatcherTimer _sessionClock;
+
+	private readonly List<DateTime> _recentCodeTimes = new();
+
+	private DateTime? _sessionStartedAt;
+
+	private DateTime? _sessionEndedAt;
+
+	private DateTime? _lastCodeAt;
+
+	private LogEntry? _lastCodeEntry;
+
+	// Latest error per flavor: the console can be failing in two blocks at once, so the
+	// summary shows every flavor that errored instead of only the last one.
+	private readonly Dictionary<CodeFlavor, LogEntry> _lastErrors = new();
+
+	private long _linesReceived;
+
+	private int _errorCount;
+
+	// Mirrors the variant actually applied, so the sun/moon glyph follows a config that
+	// said "System" as well as the two explicit values.
+	private bool _isDarkTheme;
+
 	private bool _isDebugUnlocked;
 
 	private bool _showTimestamps;
 
-	private string _descriptionDisplayMode = "NewLine";
-
 	private int _versionClicks;
-
 	// Keyed by asset URI, so the photo and the wiring drawing of the same model cache apart.
 	private readonly Dictionary<string, IImage> _consoleImages = new Dictionary<string, IImage>();
 
@@ -256,6 +285,14 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 			{
 				OnPropertyChanged("ConnectionLabel");
 				RaiseBoardProperties();
+				if (value && (_sessionStartedAt is null || _sessionEndedAt is not null))
+				{
+					BeginSession();
+				}
+				else if (!value && _sessionStartedAt is not null && _sessionEndedAt is null)
+				{
+					EndSession();
+				}
 			}
 		}
 	}
@@ -356,6 +393,141 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		}
 	}
 
+	// ---------------------------------------------------------------------------------
+	// Session summary card. Everything here is derived from the session itself, so the
+	// card cannot disagree with the log: the counters come from the same lines, and the
+	// clock comes from the moment the port answered.
+	// ---------------------------------------------------------------------------------
+
+	private enum SessionPhase
+	{
+		Off,
+		Waiting,
+		Receiving,
+		Inactive,
+		Stopped
+	}
+
+	/// <summary>
+	/// The four flavors in POST order. The icons are Material glyphs (chip, power, CPU,
+	/// panel) already used elsewhere in the app, so no image assets are added.
+	/// </summary>
+	public ObservableCollection<FlavorSummaryRow> FlavorRows { get; } =
+	[
+		new(CodeFlavor.Smc, "M15 9H9v6h6V9zm-2 4h-2v-2h2v2zm8-2V9h-2V7c0-1.1-.9-2-2-2h-2V3h-2v2h-2V3H9v2H7c-1.1 0-2 .9-2 2v2H3v2h2v2H3v2h2v2c0 1.1.9 2 2 2h2v2h2v-2h2v2h2v-2h2c1.1 0 2-.9 2-2v-2h2v-2h-2v-2h2z"),
+		new(CodeFlavor.Sp, "M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42A6.92 6.92 0 0 1 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.21.98-4.17 2.58-5.42L6.17 5.17A8.93 8.93 0 0 0 3 12c0 4.97 4.03 9 9 9s9-4.03 9-9c0-2.54-1.06-4.83-2.17-6.83z"),
+		new(CodeFlavor.Cpu, "M22 9V7h-2V5c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-2h2v-2h-2v-2h2v-2h-2V9h2zm-4 10H4V5h14v14zM6 13h5v4H6zm6-6h4v3h-4zM6 7h5v5H6zm6 4h4v6h-4z"),
+		new(CodeFlavor.Os, "M21 2H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7v2H8v2h8v-2h-2v-2h7c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H3V4h18v12z"),
+	];
+
+	public bool HasSession => _sessionStartedAt is not null;
+
+	public string SessionStateText => SessionPhaseNow switch
+	{
+		SessionPhase.Off => Texts.SessionStateOff,
+		SessionPhase.Stopped => Texts.SessionStateStopped,
+		SessionPhase.Receiving => Texts.SessionStateReceiving,
+		SessionPhase.Inactive => Texts.SessionStateInactive,
+		_ => Texts.SessionStateWaiting,
+	};
+
+	public bool SessionIsReceiving => SessionPhaseNow == SessionPhase.Receiving;
+
+	public bool SessionIsInactive => SessionPhaseNow == SessionPhase.Inactive;
+
+	public bool SessionIsStopped => SessionPhaseNow == SessionPhase.Stopped;
+
+	public string SessionStartedText => _sessionStartedAt?.ToString("HH:mm:ss") ?? Texts.NoData;
+
+	public string SessionElapsedText => _sessionStartedAt is null
+		? Texts.NoData
+		: FormatDuration((_sessionEndedAt ?? DateTime.Now) - _sessionStartedAt.Value);
+
+	public bool HasLastCode => _lastCodeEntry is not null;
+
+	public string LastCodeFlavorText => _lastCodeEntry?.FlavorText ?? string.Empty;
+
+	public string LastCodeHexText => _lastCodeEntry?.CodeHexText ?? string.Empty;
+
+	public string LastCodeNameText => _lastCodeEntry?.Decoded.Name ?? string.Empty;
+
+	public bool LastCodeHasName => !string.IsNullOrEmpty(_lastCodeEntry?.Decoded.Name);
+
+	public string LastCodeDescription => _lastCodeEntry?.Decoded.Description ?? string.Empty;
+
+	public bool LastCodeHasDescription => !string.IsNullOrEmpty(_lastCodeEntry?.Decoded.Description);
+
+	public string LastCodeAgeText => FormatAge(_lastCodeAt);
+
+	/// <summary>One card per flavor that produced an error, in POST order.</summary>
+	public ObservableCollection<SessionErrorRow> ErrorRows { get; } = [];
+
+	public bool HasSessionError => ErrorRows.Count > 0;
+
+	/// <summary>
+	/// The last code section yields to the error cards when the last code is itself an
+	/// error: both would show the same code and the same diagnosis.
+	/// </summary>
+	public bool ShowLastCode => HasLastCode && _lastCodeEntry?.Decoded.Severity != CodeSeverity.Error;
+
+	public string ErrorCountText => _errorCount.ToString();
+
+	public string LinesReceivedText => _linesReceived.ToString();
+
+	public string DroppedCodesText => _monitor.QueueDropped.ToString();
+
+	public bool HasDroppedCodes => _monitor.QueueDropped > 0;
+
+	public string BootCountText => _monitor.BootId > 0 ? _monitor.BootId.ToString() : Texts.NoData;
+
+	public string CodesPerSecondText
+	{
+		get
+		{
+			// Dividing by the window that actually elapsed keeps the first seconds honest:
+			// one code at +1 s is 1.0/s, not 0.1/s. The timestamps are also filtered here
+			// (not only on add), so a console that goes quiet makes the rate fall.
+			DateTime now = DateTime.Now;
+			double window = RateWindowSeconds;
+			if (_sessionStartedAt is { } start)
+			{
+				window = Math.Max(1, Math.Min(RateWindowSeconds, ((_sessionEndedAt ?? now) - start).TotalSeconds));
+			}
+			int recent = _recentCodeTimes.Count(t => now - t <= TimeSpan.FromSeconds(RateWindowSeconds));
+			return (recent / window).ToString("0.0");
+		}
+	}
+
+	private SessionPhase SessionPhaseNow
+	{
+		get
+		{
+			if (_sessionStartedAt is null)
+			{
+				return SessionPhase.Off;
+			}
+
+			if (_sessionEndedAt is not null)
+			{
+				return SessionPhase.Stopped;
+			}
+
+			if (_lastCodeAt is null)
+			{
+				return SessionPhase.Waiting;
+			}
+
+			if (DateTime.Now - _lastCodeAt.Value < InactiveAfter)
+			{
+				return SessionPhase.Receiving;
+			}
+
+			// The firmware says whether the monitor is seeing bus traffic; it is the only
+			// evidence that reaches us while the console is quiet, refreshed by each ping.
+			return _monitor.PhaseDetail == "codes" ? SessionPhase.Receiving : SessionPhase.Inactive;
+		}
+	}
+
 	public bool IsDebugUnlocked
 	{
 		get
@@ -404,29 +576,6 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		}
 	}
 
-	public string DescriptionDisplayMode
-	{
-		get
-		{
-			return _descriptionDisplayMode;
-		}
-		private set
-		{
-			if (SetField(ref _descriptionDisplayMode, value, "DescriptionDisplayMode"))
-			{
-				OnPropertyChanged("IsDescriptionInlineMode");
-				OnPropertyChanged("IsDescriptionNewLineMode");
-				OnPropertyChanged("IsDescriptionBottomPanelMode");
-			}
-		}
-	}
-
-	public bool IsDescriptionInlineMode => DescriptionDisplayMode == "Inline";
-
-	public bool IsDescriptionNewLineMode => DescriptionDisplayMode == "NewLine";
-
-	public bool IsDescriptionBottomPanelMode => DescriptionDisplayMode == "BottomPanel";
-
 	private bool IsBusy => _connecting || _autoConnecting;
 
 	public event PropertyChangedEventHandler? PropertyChanged;
@@ -439,7 +588,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		Texts = texts;
 		_metadataLastUpdate = Texts.Never;
 		_showTimestamps = _configuration.Config.ShowTimestamps;
-		_descriptionDisplayMode = AppConfiguration.NormalizeDescriptionMode(_configuration.Config.DescriptionDisplayMode);
+		_isDarkTheme = Application.Current?.ActualThemeVariant != ThemeVariant.Light;
 		Version version = Assembly.GetExecutingAssembly().GetName().Version;
 		AppVersion = (((object)version == null) ? "0.0.0" : version.ToString(3));
 		_monitor.LineReceived += (string line) =>
@@ -483,6 +632,17 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 			WatchPorts();
 		};
 		_portWatcher.Start();
+
+		// Only the clocks and the "hace Ns" labels need a heartbeat; the counters are
+		// updated by OnLine, so a quiet console costs one tick per second.
+		_sessionClock = new DispatcherTimer
+		{
+			Interval = TimeSpan.FromSeconds(1L)
+		};
+		_sessionClock.Tick += (object? _, EventArgs _) =>
+		{
+			RefreshSessionClock();
+		};
 	}
 
 	public void RefreshPorts()
@@ -862,12 +1022,70 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		Entries.Clear();
 		RawLines.Clear();
 		SelectedLogEntry = null;
+		ResetSessionCounters();
+		_lastCodeAt = null;
+		RaiseSessionProperties();
 	}
 
 	public void ApplySettings()
 	{
 		ShowTimestamps = _configuration.Config.ShowTimestamps;
-		DescriptionDisplayMode = AppConfiguration.NormalizeDescriptionMode(_configuration.Config.DescriptionDisplayMode);
+	}
+
+	// Header toggles. Both persist immediately: they are not part of the settings dialog,
+	// so there is no Save button behind them.
+	public LanguageOption CurrentLanguage =>
+		Texts.Languages.FirstOrDefault(l => l.Code == _configuration.Config.Language)
+		?? Texts.Languages[0];
+
+	public bool IsSpanishLanguage => CurrentLanguage.Code == "es-ES";
+
+	public bool IsEnglishLanguage => CurrentLanguage.Code == "en-US";
+
+	public bool IsPortugueseLanguage => CurrentLanguage.Code == "pt-BR";
+
+	public string LanguageButtonTip => $"{Texts.Language}: {CurrentLanguage.Name}";
+
+	public bool IsDarkTheme => _isDarkTheme;
+
+	public bool IsLightTheme => !_isDarkTheme;
+
+	public string ThemeButtonTip => _isDarkTheme
+		? $"{Texts.Theme}: {Texts.ThemeDark}"
+		: $"{Texts.Theme}: {Texts.ThemeLight}";
+
+	/// <summary>Saves a language picked in the header; false when it is already active.</summary>
+	public bool SetLanguage(string code)
+	{
+		if (code == _configuration.Config.Language)
+		{
+			return false;
+		}
+
+		if (!Texts.Languages.Any(l => l.Code == code))
+		{
+			return false;
+		}
+
+		_configuration.Config.Language = code;
+		_configuration.Save();
+		OnPropertyChanged(nameof(CurrentLanguage));
+		OnPropertyChanged(nameof(IsSpanishLanguage));
+		OnPropertyChanged(nameof(IsEnglishLanguage));
+		OnPropertyChanged(nameof(IsPortugueseLanguage));
+		OnPropertyChanged(nameof(LanguageButtonTip));
+		return true;
+	}
+
+	public void ToggleTheme()
+	{
+		_isDarkTheme = !_isDarkTheme;
+		_configuration.Config.Theme = _isDarkTheme ? "Dark" : "Light";
+		_configuration.Save();
+		App.ApplyTheme(_configuration.Config.Theme);
+		OnPropertyChanged(nameof(IsDarkTheme));
+		OnPropertyChanged(nameof(IsLightTheme));
+		OnPropertyChanged(nameof(ThemeButtonTip));
 	}
 
 	public void IncrementVersionClicks()
@@ -891,6 +1109,11 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
 	public void Shutdown()
 	{
+		if (_shuttingDown)
+		{
+			return;
+		}
+
 		_shuttingDown = true;
 		_portWatcher.Stop();
 		_monitor.Dispose();
@@ -936,11 +1159,38 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 	public string BuildLog()
 	{
 		StringBuilder builder = new StringBuilder();
-		builder.AppendLine("=== Metadata ===");
-		builder.AppendLine($"Console Type: {SelectedConsoleModel.DisplayName}");
-		builder.AppendLine($"Pico Firmware: {_lastConnectedFirmware}");
-		builder.AppendLine($"Metadata Update: {MetadataLastUpdate}");
-		builder.AppendLine($"App Version: {AppVersion}");
+		builder.AppendLine($"=== {Texts.Metadata} ===");
+		builder.AppendLine($"{Texts.ExportConsoleType}: {SelectedConsoleModel.DisplayName}");
+		builder.AppendLine($"{Texts.Firmware}: {_lastConnectedFirmware}");
+		builder.AppendLine($"{Texts.Metadata}: {MetadataLastUpdate}");
+		builder.AppendLine($"{Texts.AppVersion}: {AppVersion}");
+		builder.AppendLine();
+
+		// The summary travels with the log: a shared file has to explain the session
+		// without the reader having watched the window.
+		builder.AppendLine($"=== {Texts.SummaryTitle} ===");
+		builder.AppendLine($"{Texts.SessionState}: {SessionStateText}");
+		builder.AppendLine($"{Texts.SessionStarted}: {SessionStartedText}");
+		builder.AppendLine($"{Texts.SessionElapsed}: {SessionElapsedText}");
+		builder.AppendLine($"{Texts.SummaryLines}: {LinesReceivedText}");
+		builder.AppendLine($"{Texts.SummaryRate}: {CodesPerSecondText}");
+		builder.AppendLine($"{Texts.SummaryDropped}: {DroppedCodesText}");
+		builder.AppendLine($"{Texts.SummaryErrors}: {ErrorCountText}");
+		foreach (FlavorSummaryRow row in FlavorRows)
+		{
+			builder.AppendLine($"  {row.Label}: {row.Count}" + (row.HasErrors ? $" ({row.Errors} {Texts.SummaryErrors.ToLowerInvariant()})" : string.Empty));
+		}
+		if (HasSessionError)
+		{
+			foreach (SessionErrorRow row in ErrorRows)
+			{
+				builder.AppendLine($"  {row.FlavorText} {row.CodeHexText} [{row.NameText}] {row.AgeText}");
+				if (row.HasDescription)
+				{
+					builder.AppendLine($"  - {row.Description}");
+				}
+			}
+		}
 		builder.AppendLine();
 		builder.AppendLine("=== Raw Log ===");
 		foreach (string rawLine in RawLines)
@@ -969,23 +1219,193 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 	private void OnLine(string line)
 	{
 		RawLines.Add(line);
-		while (RawLines.Count > 20000)
+		while (RawLines.Count > MaxRawLines)
 		{
 			RawLines.RemoveAt(0);
 		}
-		DecodedCode decodedCode = _decoder.Decode(line, SelectedConsoleModel.Type);
-		if (decodedCode != null)
+
+		// '@' is the machine channel (hello, pong, queue...): it is not console output,
+		// so it must not inflate the "lines received" figure of the summary card.
+		if (!line.StartsWith('@'))
 		{
-			LogEntry entry = new LogEntry
+			_linesReceived++;
+		}
+
+		DecodedCode decodedCode = _decoder.Decode(line, SelectedConsoleModel.Type);
+		if (decodedCode == null)
+		{
+			RaiseSessionProperties();
+			return;
+		}
+
+		LogEntry entry = new LogEntry
+		{
+			Decoded = decodedCode
+		};
+		Entries.Add(entry);
+		while (Entries.Count > MaxEntries)
+		{
+			Entries.RemoveAt(0);
+		}
+
+		bool isError = decodedCode.Severity == CodeSeverity.Error;
+		DateTime now = entry.Timestamp;
+		_lastCodeEntry = entry;
+		_lastCodeAt = now;
+		_recentCodeTimes.Add(now);
+		_recentCodeTimes.RemoveAll(t => now - t > TimeSpan.FromSeconds(RateWindowSeconds));
+
+		FlavorRows.FirstOrDefault(r => r.Flavor == decodedCode.Flavor)?.Add(isError);
+		UpdateFlavorBars();
+
+		if (isError)
+		{
+			// One entry per flavor: a later code, or a failure in another block, must not
+			// hide the error this flavor reported.
+			_errorCount++;
+			_lastErrors[decodedCode.Flavor] = entry;
+			RefreshErrorRows();
+		}
+
+		RaiseSessionProperties();
+	}
+
+	private void BeginSession()
+	{
+		_sessionStartedAt = DateTime.Now;
+		_sessionEndedAt = null;
+		ResetSessionCounters();
+		_lastCodeAt = null;
+		_sessionClock.Start();
+		RefreshSessionClock();
+	}
+
+	private void EndSession()
+	{
+		_sessionEndedAt = DateTime.Now;
+		_sessionClock.Stop();
+		// The clock stops here, but the final duration and state still have to be painted
+		// once: no further tick will come to do it.
+		RefreshSessionClock();
+	}
+
+	/// <summary>
+	/// Zeroes the code-side counters. The connection figures (lines, dropped, boots) and
+	/// the clock are not code data, so they survive a Clear log.
+	/// </summary>
+	private void ResetSessionCounters()
+	{
+		foreach (FlavorSummaryRow row in FlavorRows)
+		{
+			row.Reset();
+		}
+
+		_recentCodeTimes.Clear();
+		_lastCodeEntry = null;
+		_lastErrors.Clear();
+		ErrorRows.Clear();
+		_errorCount = 0;
+	}
+
+	private void UpdateFlavorBars()
+	{
+		int total = FlavorRows.Sum(r => r.Count);
+		if (total == 0)
+		{
+			return;
+		}
+
+		foreach (FlavorSummaryRow row in FlavorRows)
+		{
+			row.SetShare((double)row.Count / total);
+		}
+	}
+
+	/// <summary>Recomputes every time-derived string of the card; runs once per second.</summary>
+	private void RefreshSessionClock()
+	{
+		RaiseSessionProperties();
+	}
+
+	private void RaiseSessionProperties()
+	{
+		OnPropertyChanged(nameof(HasSession));
+		OnPropertyChanged(nameof(SessionStateText));
+		OnPropertyChanged(nameof(SessionIsReceiving));
+		OnPropertyChanged(nameof(SessionIsInactive));
+		OnPropertyChanged(nameof(SessionIsStopped));
+		OnPropertyChanged(nameof(SessionStartedText));
+		OnPropertyChanged(nameof(SessionElapsedText));
+		OnPropertyChanged(nameof(HasLastCode));
+		OnPropertyChanged(nameof(LastCodeFlavorText));
+		OnPropertyChanged(nameof(LastCodeHexText));
+		OnPropertyChanged(nameof(LastCodeNameText));
+		OnPropertyChanged(nameof(LastCodeHasName));
+		OnPropertyChanged(nameof(LastCodeDescription));
+		OnPropertyChanged(nameof(LastCodeHasDescription));
+		OnPropertyChanged(nameof(LastCodeAgeText));
+		OnPropertyChanged(nameof(ShowLastCode));
+		OnPropertyChanged(nameof(HasSessionError));
+		RefreshErrorAges();
+		OnPropertyChanged(nameof(ErrorCountText));
+		OnPropertyChanged(nameof(LinesReceivedText));
+		OnPropertyChanged(nameof(CodesPerSecondText));
+		OnPropertyChanged(nameof(DroppedCodesText));
+		OnPropertyChanged(nameof(HasDroppedCodes));
+		OnPropertyChanged(nameof(BootCountText));
+	}
+
+	private string FormatAge(DateTime? at)
+	{
+		if (at is null)
+		{
+			return string.Empty;
+		}
+
+		int seconds = (int)(DateTime.Now - at.Value).TotalSeconds;
+		return seconds < 1 ? Texts.SummaryNow : string.Format(Texts.SummaryAgo, seconds);
+	}
+
+	private static string FormatDuration(TimeSpan span)
+	{
+		if (span.TotalHours >= 1)
+		{
+			return $"{(int)span.TotalHours:00}:{span.Minutes:00}:{span.Seconds:00}";
+		}
+
+		return $"{span.Minutes:00}:{span.Seconds:00}";
+	}
+
+	/// <summary>
+	/// Rebuilds the summary's error cards from the per-flavor latest errors, in POST order.
+	/// At most four rows, so rebuilding on each error is cheaper than diffing them.
+	/// </summary>
+	private void RefreshErrorRows()
+	{
+		ErrorRows.Clear();
+		foreach (FlavorSummaryRow flavor in FlavorRows)
+		{
+			if (_lastErrors.TryGetValue(flavor.Flavor, out LogEntry? entry))
 			{
-				Decoded = decodedCode
-			};
-			Entries.Add(entry);
-			while (Entries.Count > 5000)
-			{
-				Entries.RemoveAt(0);
+				ErrorRows.Add(new SessionErrorRow(entry));
 			}
 		}
+
+		RefreshErrorAges();
+	}
+
+	private void RefreshErrorAges()
+	{
+		foreach (SessionErrorRow row in ErrorRows)
+		{
+			row.SetAge(FormatAge(row.Entry.Timestamp));
+		}
+	}
+
+	/// <summary>Jumps from one of the summary's error cards to its row in the log.</summary>
+	public void SelectError(SessionErrorRow row)
+	{
+		SelectedLogEntry = row.Entry;
 	}
 
 	private void OnStatus(string status)
@@ -1027,6 +1447,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 			_lastConnectedFirmware = _monitor.FirmwareVersion + " (" + _monitor.BuildDate + ")";
 		}
 		RaiseBoardProperties();
+		// The phase and the dropped counter arrive with the heartbeat, so the card's
+		// "sin actividad" state follows the firmware instead of only the code timestamps.
+		RaiseSessionProperties();
 	}
 
 	private void RaiseBoardProperties()
