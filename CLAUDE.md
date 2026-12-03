@@ -131,22 +131,45 @@ both. `version` keeps setting `appGuideActive` for the legacy path.
 `MainWindow` is split by owner: a port bar (picker/Refresh/Connect only), an ESP32 board
 card fed by the v2 identity + heartbeat, a separate Xbox console card (model, save/clear
 log, last code) and the log. The console card's image slot has two tabs, *Consola*
-(default) and *Conexión*: the first shows `Assets/consoles/<code>.png` to confirm the
+(default) and *Diagrama*: the first shows `Assets/consoles/<code>.png` to confirm the
 chosen model, the second `Assets/connections/*.png` with where the ESP32 clips into that
 same model (the One Phat and One S share one drawing - same FACET pads - via
 `ConsoleModel.WiringFile`). They are a view, not a selection: `_consoleShowsWiring`
-survives a model change, and `ConsoleImage` caches per asset URI so both stay loaded. The
-tabs sit right-aligned in the card's title row, not on a row of their own, which kept the
-card from growing past the board card beside it. Clicking the picture opens
-`Views/ImageViewerDialog` (wheel zoom 1-6x, double click 1x/2.5x, scroll bars to pan): the
-drawings are dense - FACET pad numbers, SDA/SCL labels - and at card size they are not
-readable, while the model list leaves no width to scale them in place. Board facts live in the board card; the header carries the
+survives a model change, and `ConsoleImage` caches per asset URI so both stay loaded. The tabs sit right-aligned in the card's title row, not on a row of their own, which kept the
+card from growing past the board card beside it. Language and theme are header
+toggles, not settings: the flag chip (current language) opens a flyout with Spain / USA /
+Portugal and saves the pick at once; because `Texts` is built at startup, its confirmation
+dialog restarts the app (the old process releases the COM, launches a fresh copy of
+`Environment.ProcessPath` and shuts down) instead of asking for a manual restart. The
+sun/moon switches and saves Dark/Light and follows a "System" config by reading the live
+variant.
+Help and Settings therefore live in the footer with the site link, leaving the header with
+only the app's voice and those two chips. A small magnifier button in the picture's
+bottom-right corner (the picture itself is not a hit target) opens `Views/ImageViewerDialog`,
+which shows the image scaled to fit the window - no zoom or pan: the drawings are dense -
+FACET pad numbers, SDA/SCL labels - and at card size they are not readable, while the model
+list leaves no width to scale them in place. Board facts live in the board card; the header carries the
 app's voice as notices, each prefixed with its actor (`ESP32:`, `Consola Xbox:`, `App:`) and
 a severity badge (blue info, amber warning, red error via `noticeIcon-*`). `NoticeText` is
 the one-line status, and while a session is open with no code yet a second `ConsoleNoticeText`
 line tells the Xbox side what to do (`HasConsoleNotice`), which is why the console card and
 the log header carry no prose (the empty-log explanation and the model prompt were removed
-there). A 2 s
+there).
+
+Below the two cards the log shares its row with a **session summary** (316 px, right):
+state dot plus `En espera / Recibiendo / Sin actividad / Detenido / Sin sesión` and the
+session start and duration; one row per flavor with a Material glyph, a share bar and an
+error badge; the last code with its catalogue name, description and age - that block yields to the error cards while the last code is itself an error (`ShowLastCode`), since both
+would repeat the same code and diagnosis; one error card per errored flavor (`ErrorRows`,
+`SessionErrorRow`), because a console can fail in SMC and CPU in the same boot and a single
+pinned plate hid every flavor but the last (clicking a card selects that row via
+`OnSummaryErrorClicked`), and the connection figures
+(lines, codes/s over a 10 s window, `@queue dropped` in red, `@boot`). Counters are session
+totals, not `Entries.Count` - trimming at 5000 must not change them; `ClearLog` resets the
+code side but keeps the clock and the connection figures, and `BuildLog` writes the same
+summary into the exported file. `Sin actividad` also trusts the `@state` detail `codes`,
+because the firmware cannot report "the Xbox stopped": it only says what it is doing.
+A 2 s
 `DispatcherTimer` watches `GetPortNames()`; a port on an ESP32's own USB (`303A:1001`,
 `303A:0002`) that appears while the app is open is handshaked automatically (once per
 appearance, never for ports present at start-up and never when a session is already open),
@@ -276,7 +299,7 @@ would make Connect wait for the whole ~12 s boot.
   the boot screens are still running (verified).
 - Boot sequence (`printFwVersion` + `printCredits` in `main.cpp`): FW banner → "XPost32"
   alone in blue → "Presented by" in the band with "Alexminator" sliding in from the right
-  → "a clone of" / "Pico Durango Post" → idle logo animation. Dwell times are
+  → "a fork of" / "Pico Durango Post" → idle logo animation. Dwell times are
   `CREDITS_*_MS`; the whole thing costs several refreshes, so it dominates boot time on
   the C3 (~12 s with the 1 us bus and partial updates).
 
@@ -338,14 +361,22 @@ r0.4 1core") from `@chip` next to the firmware version.
   as `app-vX.Y.Z` tags, firmware stays on `vX.Y.Z`); `UpdateChecker` filters GitHub releases
   by tag prefix because `releases/latest` mixes both families.
 - Brand assets live in `app/Assets/`, included with `<AvaloniaResource Include="Assets/**" />`:
-  `brand/xpost32-logo.png` (wordmark) and one `icons/favicon.ico` with real alpha at
+  `brand/xpost32-logo.png` and `brand/xpost32-logo-light.png` (the wordmark, one per
+  theme) and one `icons/favicon.ico` with real alpha at
   16/24/32/64, used as the exe `ApplicationIcon` and the icon of every window. Do not fan it
-  out into per-size files again: Windows picks the frame it needs.
+  out into per-size files again: Windows picks the frame it needs. The language flags are
+  `Assets/flags/{es,us,pt}.png`, rasterised at 128x96 from the flag-icons SVG masters in
+  `assets/flags/`; they replaced the hand-drawn rectangles, which had no coat of arms or
+  stars, and the frame is 20x15 (the sources' 4:3) so nothing is stretched.
 - The header (`Border.header` in `App.axaml`) is neutral: the green gradient band and the
   light plate behind the wordmark were both removed on request, so the logo sits straight on
   the app background above a hairline. Its dark green "POST" therefore reads faintly on the
   dark theme - a deliberate trade-off, not a rendering bug; do not reintroduce a background
-  behind the image.
+  behind the image. The light theme swaps in `Assets/brand/xpost32-logo-light.png` instead:
+  the stock wordmark's "32" is silver, so it disappears on a light green field, and that
+  variant recolours the metallic glyphs from x=535 (first grey column) to deep green while
+  keeping their shading. Same canvas size, so the header never shifts; `IsDarkTheme` /
+  `IsLightTheme` pick the image.
 - Footer metadata (firmware / catalogue / app) uses one green `Border.tag` per *label* with
   its value as plain text beside it: labels are fixed-width so the row stays aligned, while
   values change length (a full timestamp, "not connected") and would stretch the pill with
@@ -353,12 +384,42 @@ r0.4 1core") from `@chip` next to the firmware version.
   repeated the app version a second time. The App tag is a `Button.tag` because five clicks
   still unlock the debug tools. The only link there is a `Button.primary pill` on the right
   opening xboxresearch.com; the Ko-fi donate link was removed.
-- Green is reserved: `Button.primary` (Connect, auto-scroll, the site link) is the only
-  filled-accent style. Everything else is `Button.secondary` - a neutral surface with a
-  border, so it does not read as disabled, and a lighter neutral on hover. Secondary
-  buttons must not turn green when hovered or the UI reads as a wall of green.
+- Buttons are one green family in three weights, not "green primary + grey everything
+  else": `Button.primary` is the filled accent (Connect, auto-scroll, the site link),
+  `Button.secondary` the accent as a tinted surface with an accent outline and accent text
+  (Refresh, Save log, dialog actions), and `Button.quiet` the neutral surface for chrome
+  that should not compete with the session (Help, Settings, Clear log, Debug). All three
+  share `MinHeight` 30 and centre their content so a mixed row lines up. Only `primary` is
+  filled: three filled buttons side by side would read as three primary actions, which is
+  why the lighter weights keep the outline.
+- The light theme is the same green family in light tones, not an inversion of the dark
+  one: `#bdd4b5` window, `#dbead4` cards, `#b0cca8` insets, `#102310` text and `#0a4f0a`
+  green text. Keep enough separation between window, card and inset for the layout to keep
+  reading as depth, and **never fall back to white** - no white text either: ink on the
+  accent fill is the mint `AppAccentInkBrush` (`#eaf7e3`, 4.8:1 on `#107c10`). That fill is
+  only for `Button.primary` and the notice badge glyphs, though: a selected console model or
+  active tab cannot carry it, because the only ink that stays legible on `#107c10` is a
+  near-white mint. Those use `AppSelectionBrush` / `AppSelectionHoverBrush` /
+  `AppSelectionInkBrush` / `AppSelectionBorderBrush` (`#9ecb93` fill, `#0b2a0b` SemiBold
+  text, 8.5:1), which the dark dictionary overrides with the old accent-fill look.
+- The log is a terminal, not a card: `Border.panel.logPanel` paints `AppLogBackgroundBrush`
+  (`#0f1c0e` in the light theme) with its own `AppLogTextBrush` / `AppLogWarningBrush` /
+  `AppLogErrorBrush`, because the light severity colours are unreadable on a dark well. Its
+  hover and selection boxes are `AppLogHoverBrush` / `AppLogSelectionBrush` for the same
+  reason: the app-wide `AppAccentSoftBrush` selection would swallow the light text.
+  Each log row is the code only (time, flavor, hex, catalogue name); the diagnosis of the
+  selected row is the panel under the log, and the summary's error cards carry the error
+  descriptions. The old Inline/NewLine/BottomPanel setting is gone with that split.
+- Fluent's own chrome is recoloured per theme via `Application.Resources` theme
+  dictionaries (they are resolved before `Application.Styles`, so they beat FluentTheme):
+  `ComboBox*`, `ComboBoxItem*`, `FlyoutPresenter*`, `TextControl*` and `ToolTip*` in the
+  Light dictionary keep the port drop-down, the language flyout, the settings fields and
+  the tooltips green instead of white. If Avalonia renames one of those keys the surface
+  silently reverts to Fluent's palette, so check them against the Fluent `Controls/*.xaml`
+  when bumping Avalonia.
 - `assets/xpost32-logo.png` is the full-res 1495x375 master of the wordmark;
-  `app/Assets/brand/xpost32-logo.png` is the 748x188 downscale the UI loads.
+  `app/Assets/brand/xpost32-logo.png` is the 748x188 downscale the UI loads, and
+  `xpost32-logo-light.png` is the light-theme variant (silver "32" recoloured green).
   Console photos follow the same pattern: `assets/consoles/<code>.png` (xop/xos/xox/xss/xsx)
   and the copies the UI ships in `app/Assets/consoles/`.
 - `ViewModels/MainWindowViewModel.cs` survived a corrupted working copy by decompiling the
