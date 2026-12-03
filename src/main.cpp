@@ -76,11 +76,11 @@ CoreMailbox msgToReceiver;
 SegmentData currentSegData = {0};
 bool postMonitorRunning = false;
 
-// Boot credits dwell times: the title alone, the author screen, then the clone
+// Boot credits dwell times: the title alone, the author screen, then the fork
 // notice.
 constexpr uint16_t CREDITS_TITLE_MS = 2500;
 constexpr uint16_t CREDITS_AUTHORS_MS = 3000;
-constexpr uint16_t CREDITS_CLONE_MS = 2500;
+constexpr uint16_t CREDITS_FORK_MS = 2500;
 
 // Fixed-size command buffer: no heap churn in a REPL that lives for the whole
 // uptime, and no unbounded growth from a stuck key. 64 bytes fit the longest
@@ -173,7 +173,7 @@ void printCredits() {
     if (bootInterrupted) {
         return;
     }
-    runtimeState.display()->printBootLines("a clone of", "Pico Durango Post", CREDITS_CLONE_MS);
+    runtimeState.display()->printBootLines("a fork of", "Pico Durango Post", CREDITS_FORK_MS);
 }
 
 // Idle animation shown on the panel while the first POST code of a session is

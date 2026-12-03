@@ -31,7 +31,7 @@ presentation, idle animation, on-panel help and a connect that works at any mome
 ## What this fork adds
 
 - **Boot presentation** on the OLED: `FW` + version + build date, `XPost32`, then the
-  credits (`Presented by` / `Alexminator`, `a clone of` / `Pico Durango Post`). The
+  credits (`Presented by` / `Alexminator`, `a fork of` / `Pico Durango Post`). The
   yellow band at the top of these modules is used for labels, the blue area for the
   large text.
 - **Idle Xbox-logo animation** once POST monitoring starts, followed by two reminders that

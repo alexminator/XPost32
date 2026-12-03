@@ -126,7 +126,7 @@ public:
     // band label followed by the author sliding in from the right.
     void printBootTitle(const char *title, int durationMs = 2500);
     void printBootAuthor(const char *bandText, const char *author, int durationMs = 3000);
-    // Band label plus one line centred in the blue area, used for the clone
+    // Band label plus one line centred in the blue area, used for the fork
     // notice. The line drops to the narrow font when it would not fit.
     void printBootLines(const char *bandText, const char *text, int durationMs = 2500);
     // Band label plus three steps in the blue area, shown while the desktop
