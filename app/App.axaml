@@ -61,6 +61,14 @@
           <!-- Red-tinted surface of the pinned error block; the border and text reuse
                SeverityErrorBrush. -->
           <SolidColorBrush x:Key="AppSummaryErrorBrush">#2a1416</SolidColorBrush>
+          <!-- Fluent draws a checked box with the system accent, which defaults to blue.
+               These keys keep the checkmark in the app's green family. -->
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked">#107c10</SolidColorBrush>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver">#159215</SolidColorBrush>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPressed">#0d6b0d</SolidColorBrush>
+          <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked">#ffffff</SolidColorBrush>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUnchecked">#4a6552</SolidColorBrush>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPointerOver">#6fdd6f</SolidColorBrush>
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Dark">
@@ -111,6 +119,13 @@
           <SolidColorBrush x:Key="FlavorCpuBrush">#86b4ff</SolidColorBrush>
           <SolidColorBrush x:Key="FlavorOsBrush">#b9a7e8</SolidColorBrush>
           <SolidColorBrush x:Key="AppSummaryErrorBrush">#2a1416</SolidColorBrush>
+          <!-- See the Default dictionary: green checkboxes instead of the system blue. -->
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked">#107c10</SolidColorBrush>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver">#159215</SolidColorBrush>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPressed">#0d6b0d</SolidColorBrush>
+          <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked">#ffffff</SolidColorBrush>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUnchecked">#4a6552</SolidColorBrush>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPointerOver">#6fdd6f</SolidColorBrush>
         </ResourceDictionary>
 
         <!-- Light theme is the same green family in light tones, not an inverted dark
@@ -217,6 +232,14 @@
           <SolidColorBrush x:Key="ToolTipBackground">#cfe4c7</SolidColorBrush>
           <SolidColorBrush x:Key="ToolTipBorderBrush">#8fb083</SolidColorBrush>
           <SolidColorBrush x:Key="ToolTipForeground">#102310</SolidColorBrush>
+          <!-- Green checkboxes: the unchecked outline follows the light card, and the
+               glyph is the mint ink that stays legible on #107c10. -->
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked">#107c10</SolidColorBrush>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver">#0c630c</SolidColorBrush>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPressed">#0a550a</SolidColorBrush>
+          <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked">#eaf7e3</SolidColorBrush>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUnchecked">#8fb083</SolidColorBrush>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPointerOver">#0a4f0a</SolidColorBrush>
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
@@ -488,6 +511,14 @@
 
     <Style Selector="TextBlock.section">
       <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
+    </Style>
+
+    <!-- Header of one block inside a section (Proxy under Network), one step below
+         the section title so the two do not read as siblings. -->
+    <Style Selector="TextBlock.subsection">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="13" />
       <Setter Property="Foreground" Value="{DynamicResource AppTextBrush}" />
     </Style>
 
@@ -961,6 +992,14 @@
 
     <Style Selector="SelectableTextBlock.logText.severity-error">
       <Setter Property="Foreground" Value="{DynamicResource AppLogErrorBrush}" />
+    </Style>
+
+    <!-- Column titles of the log: small and muted so they label the stream without
+         competing with the codes themselves. -->
+    <Style Selector="TextBlock.logHeader">
+      <Setter Property="Foreground" Value="{DynamicResource AppMutedBrush}" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
 
     <Style Selector="ListBox">

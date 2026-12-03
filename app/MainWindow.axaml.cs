@@ -1,5 +1,6 @@
 using System.Collections.Specialized;
 using System.Diagnostics;
+using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -31,6 +32,12 @@ public partial class MainWindow : Window
     public MainWindow(MainWindowViewModel viewModel)
     {
         InitializeComponent();
+
+        // The 1080x800 XAML size does not fit a 1366x768 laptop or anything at 125 %
+        // scaling, so the window follows the monitor instead of the other way round.
+        // fillHeight because this window has no scrollable body: on a 1080p screen the
+        // extra rows all go to the log, which is the part worth growing.
+        WindowSizing.FitToScreen(this, fillHeight: true);
 
         _viewModel = viewModel;
         DataContext = viewModel;
@@ -140,11 +147,21 @@ public partial class MainWindow : Window
                 return;
             }
 
-            Process.Start(new ProcessStartInfo(path)
+            var startInfo = new ProcessStartInfo(path)
             {
                 UseShellExecute = true,
                 WorkingDirectory = AppContext.BaseDirectory,
-            });
+            };
+
+            // A Debug build has no apphost on purpose (Smart App Control blocks the
+            // unsigned one), so the process is the dotnet muxer and it needs the assembly
+            // to relaunch; starting bare dotnet.exe would just print its usage.
+            if (string.Equals(Path.GetFileNameWithoutExtension(path), "dotnet", StringComparison.OrdinalIgnoreCase))
+            {
+                startInfo.Arguments = $"\"{Assembly.GetEntryAssembly()?.Location}\"";
+            }
+
+            Process.Start(startInfo);
 
             // Only once the new copy is up: shutting down the view model stops the port
             // watcher and closes the serial port, and there is no coming back from that.
@@ -169,9 +186,9 @@ public partial class MainWindow : Window
         {
             DataContext = new ConfigurationDialogViewModel(_viewModel.Configuration, _viewModel.Texts)
             {
-                UpdateCatalogueAsync = () => _viewModel.RefreshCatalogueAsync(
-                    interactive: true,
-                    updateIfAvailable: true),
+                // Force: the button is an explicit request and must work even when the
+                // automatic catalogue check is off.
+                UpdateCatalogueAsync = owner => _viewModel.RefreshCatalogueAsync(owner, force: true),
             },
         };
 

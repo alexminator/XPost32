@@ -18,8 +18,6 @@ public sealed class MetadataService
 {
     private const int SupportedFormatVersion = 2;
 
-    private static readonly HttpClient Http = CreateClient();
-
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -55,17 +53,19 @@ public sealed class MetadataService
 
     public bool IsLoaded => _meta is not null;
 
+    /// <summary>Publication date of the remote index seen by the last check.</summary>
+    public DateTimeOffset? RemoteUpdated { get; private set; }
+
+    /// <summary>
+    /// True when the last check could not reach the server. CheckForUpdatesAsync returns
+    /// false for both "up to date" and "no network", and the settings dialog has to tell
+    /// them apart to say either "already up to date" or "could not connect".
+    /// </summary>
+    public bool LastCheckFailed { get; private set; }
+
     // These messages end up inside a dialog, so they follow the configured UI language
     // instead of leaking the Spanish they used to be hard-coded in.
     private Texts Strings => Texts.For(_configuration.Config.Language);
-
-    private static HttpClient CreateClient()
-    {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-        // GitHub and most CDNs reject requests without a User-Agent.
-        client.DefaultRequestHeaders.Add("User-Agent", "XPost32Monitor");
-        return client;
-    }
 
     /// <summary>Loads the cached meta.json (no network). Returns false when unavailable.</summary>
     public bool TryLoadLocal()
@@ -107,7 +107,10 @@ public sealed class MetadataService
             local = _meta;
         }
 
-        var remote = await FetchRemoteMetaAsync(cancellationToken);
+        using var http = HttpClients.Create(_configuration.Config, TimeSpan.FromSeconds(30));
+        var remote = await FetchRemoteMetaAsync(http, cancellationToken);
+        RemoteUpdated = remote?.Updated;
+        LastCheckFailed = remote is null;
         if (remote is null)
         {
             return false;
@@ -119,15 +122,21 @@ public sealed class MetadataService
     /// <summary>
     /// Downloads meta.json and every CSV it references. Each file is written only when the
     /// download succeeded, so a partial failure keeps the previous catalogue entry.
+    /// <paramref name="force"/> lets the settings button run on demand even when the
+    /// automatic check is turned off; the user did ask for it.
     /// </summary>
-    public async Task UpdateAsync(CancellationToken cancellationToken = default)
+    public async Task UpdateAsync(bool force = false, CancellationToken cancellationToken = default)
     {
-        if (!_configuration.Config.CheckForCodeUpdates)
+        if (!force && !_configuration.Config.CheckForCodeUpdates)
         {
             return;
         }
 
-        var remote = await FetchRemoteMetaAsync(cancellationToken)
+        // One client for meta.json and every CSV it points at: they come from the same
+        // host, so the refresh reuses the connection instead of opening four.
+        using var http = HttpClients.Create(_configuration.Config, TimeSpan.FromSeconds(30));
+
+        var remote = await FetchRemoteMetaAsync(http, cancellationToken)
             ?? throw new InvalidOperationException(Strings.MetaDownloadFailed);
 
         Directory.CreateDirectory(StorageDirectory);
@@ -138,6 +147,8 @@ public sealed class MetadataService
             cancellationToken);
 
         _meta = remote;
+        RemoteUpdated = remote.Updated;
+        LastCheckFailed = false;
 
         var baseUrl = new Uri(_configuration.Config.MetaJsonUrl);
         var failures = new List<string>();
@@ -147,7 +158,7 @@ public sealed class MetadataService
             var fileUrl = new Uri(baseUrl, item.Path);
             try
             {
-                var content = await Http.GetStringAsync(fileUrl, cancellationToken);
+                var content = await http.GetStringAsync(fileUrl, cancellationToken);
                 var target = Path.Combine(StorageDirectory, item.Path);
                 Directory.CreateDirectory(Path.GetDirectoryName(target) ?? StorageDirectory);
                 await File.WriteAllTextAsync(target, content, cancellationToken);
@@ -212,11 +223,11 @@ public sealed class MetadataService
         }
     }
 
-    private async Task<MetaDefinition?> FetchRemoteMetaAsync(CancellationToken cancellationToken)
+    private async Task<MetaDefinition?> FetchRemoteMetaAsync(HttpClient http, CancellationToken cancellationToken)
     {
         try
         {
-            var json = await Http.GetStringAsync(_configuration.Config.MetaJsonUrl, cancellationToken);
+            var json = await http.GetStringAsync(_configuration.Config.MetaJsonUrl, cancellationToken);
             var meta = JsonSerializer.Deserialize<MetaDefinition>(json, JsonOptions);
 
             return meta is not null && meta.FormatVersion == SupportedFormatVersion ? meta : null;
@@ -227,3 +238,20 @@ public sealed class MetadataService
         }
     }
 }
+
+/// <summary>How a catalogue refresh ended, so each caller can word it its own way.</summary>
+public enum CatalogueUpdateStatus
+{
+    Updated,
+    UpToDate,
+    Offline,
+    Failed,
+    Cancelled,
+    Skipped,
+}
+
+/// <summary>The catalogue date is the local one after the refresh; null when unknown.</summary>
+public sealed record CatalogueUpdateResult(
+    CatalogueUpdateStatus Status,
+    DateTimeOffset? Date,
+    string? Error = null);

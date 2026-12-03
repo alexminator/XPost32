@@ -1,12 +1,17 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using XPost32Monitor.Utils;
 using XPost32Monitor.ViewModels;
 
 namespace XPost32Monitor.Views;
 
 public partial class DebugDialog : Window
 {
-    public DebugDialog() => InitializeComponent();
+    public DebugDialog()
+    {
+        InitializeComponent();
+        WindowSizing.FitToScreen(this);
+    }
 
     private void OnFillClicked(object? sender, RoutedEventArgs e)
     {

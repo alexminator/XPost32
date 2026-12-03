@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using XPost32Monitor.Localization;
+using XPost32Monitor.Utils;
 
 namespace XPost32Monitor.Views;
 
@@ -19,6 +20,7 @@ public partial class HelpDialog : Window
     public HelpDialog(Texts texts)
     {
         InitializeComponent();
+        WindowSizing.FitToScreen(this);
         DataContext = texts;
     }
 

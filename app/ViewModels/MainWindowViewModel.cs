@@ -53,7 +53,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
 	private readonly CodeDecoder _decoder;
 
-	private readonly UpdateChecker _updates = new UpdateChecker();
+	private readonly UpdateChecker _updates;
 
 	private Window? _owner;
 
@@ -584,6 +584,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 	{
 		_configuration = configuration;
 		_metadata = new MetadataService(_configuration);
+		_updates = new UpdateChecker(_configuration);
 		_decoder = new CodeDecoder(_metadata);
 		Texts = texts;
 		_metadataLastUpdate = Texts.Never;
@@ -859,49 +860,99 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 	{
 		_owner = owner;
 		_storageProvider = storageProvider;
-		await RefreshCatalogueAsync(interactive: true, updateIfAvailable: true);
-		if (_configuration.Config.CheckForAppUpdates)
+		// The app first: that notice is one sentence with a link, while the catalogue
+		// one ends in a question about changing files. Asking that question before the
+		// user knows whether the app itself is current reads backwards.
+		await CheckAppUpdateAsync(owner);
+		await RefreshCatalogueAsync(owner);
+	}
+
+	/// <summary>
+	/// Announces a release newer than the version this copy opened with, with a button to
+	/// the release page. Nothing is downloaded or replaced from here.
+	/// </summary>
+	private async Task CheckAppUpdateAsync(Window owner)
+	{
+		if (!_configuration.Config.CheckForAppUpdates)
 		{
-			AvailableRelease update = await _updates.GetAppUpdateAsync(AppVersion);
-			if ((object)update != null)
-			{
-				await MessageDialog.ShowLinkAsync(owner, Texts.Warning, $"{Texts.NewAppRelease}\n\n{Texts.InstalledVersion}: v{AppVersion}\n{Texts.LatestVersion}: v{update.Version}", Texts.Ok, Texts.Download + " v" + update.Version, update.Url);
-			}
+			return;
+		}
+
+		AvailableRelease? update = await _updates.GetAppUpdateAsync(AppVersion);
+		if (update is not null)
+		{
+			await MessageDialog.ShowLinkAsync(owner, Texts.Warning, $"{Texts.NewAppRelease}\n\n{Texts.InstalledVersion}: v{AppVersion}\n{Texts.LatestVersion}: v{update.Version}", Texts.Ok, Texts.OpenRelease, update.Url);
 		}
 	}
 
-	public async Task<bool> RefreshCatalogueAsync(bool interactive, bool updateIfAvailable)
+	/// <summary>
+	/// Checks the catalogue and, only when <paramref name="owner"/> is given, asks before
+	/// downloading it. Nothing is replaced without a confirmation: the app and the firmware
+	/// already work that way, and the catalogue no longer behaves like a silent exception.
+	/// <paramref name="force"/> is for the settings button, which must work even when the
+	/// automatic check is switched off.
+	/// </summary>
+	public async Task<CatalogueUpdateResult> RefreshCatalogueAsync(Window? owner, bool force = false)
 	{
 		bool hadLocal = _metadata.TryLoadLocal();
-		bool updated = false;
-		if (_configuration.Config.CheckForCodeUpdates && (await _metadata.CheckForUpdatesAsync() & updateIfAvailable))
+		if (!force && !_configuration.Config.CheckForCodeUpdates)
 		{
-			// Unattended refreshes apply the update; an interactive one asks first.
-			bool applyUpdate = !interactive;
-			if (!applyUpdate)
-			{
-				applyUpdate = await MessageDialog.AskAsync(_owner, Texts.NewMetadataTitle, Texts.NewMetadataText, Texts.Yes, Texts.Cancel);
-			}
-			if (applyUpdate)
-			{
-				try
-				{
-					await _metadata.UpdateAsync();
-					updated = true;
-				}
-				catch (Exception ex)
-				{
-					if (interactive)
-					{
-						await MessageDialog.ShowAsync(_owner, Texts.Error, Texts.MetadataUpdateFailed + "\n" + ex.Message, Texts.Ok);
-					}
-					else
-					{
-						ShowNotice(Texts.MetadataUpdateFailed + ": " + ex.Message, NoticeKind.Warning, NoticeActor.App);
-					}
-				}
-			}
+			await LoadCatalogueAsync(hadLocal, owner);
+			return new CatalogueUpdateResult(CatalogueUpdateStatus.Skipped, _metadata.LastUpdate);
 		}
+
+		bool available = await _metadata.CheckForUpdatesAsync();
+		if (_metadata.LastCheckFailed)
+		{
+			// Still load whatever is on disk: an offline start has to decode with the copy
+			// it already has.
+			await LoadCatalogueAsync(hadLocal, owner);
+			return new CatalogueUpdateResult(CatalogueUpdateStatus.Offline, _metadata.LastUpdate);
+		}
+
+		if (!available)
+		{
+			await LoadCatalogueAsync(hadLocal, owner);
+			return new CatalogueUpdateResult(CatalogueUpdateStatus.UpToDate, _metadata.LastUpdate);
+		}
+
+		if (owner is not null &&
+			!await MessageDialog.AskAsync(owner, Texts.NewMetadataTitle, Texts.NewMetadataText, Texts.Yes, Texts.Cancel))
+		{
+			await LoadCatalogueAsync(hadLocal, owner);
+			return new CatalogueUpdateResult(CatalogueUpdateStatus.Cancelled, _metadata.LastUpdate);
+		}
+
+		try
+		{
+			await _metadata.UpdateAsync(force: true);
+		}
+		catch (Exception ex)
+		{
+			if (owner is not null)
+			{
+				await MessageDialog.ShowAsync(owner, Texts.Error, Texts.MetadataUpdateFailed + "\n" + ex.Message, Texts.Ok);
+			}
+			else
+			{
+				ShowNotice(Texts.MetadataUpdateFailed + ": " + ex.Message, NoticeKind.Warning, NoticeActor.App);
+			}
+
+			await LoadCatalogueAsync(hadLocal, owner);
+			return new CatalogueUpdateResult(CatalogueUpdateStatus.Failed, _metadata.LastUpdate, ex.Message);
+		}
+
+		await LoadCatalogueAsync(hadLocal, owner);
+
+		// The settings dialog prints this under its button, but at start-up nobody is
+		// looking at that dialog: the header is where the app says what it just did.
+		ShowNotice(Texts.MetadataUpdated, NoticeKind.Info, NoticeActor.App);
+		return new CatalogueUpdateResult(CatalogueUpdateStatus.Updated, _metadata.LastUpdate);
+	}
+
+	/// <summary>Loads the CSVs on disk and keeps the footer date current.</summary>
+	private async Task LoadCatalogueAsync(bool hadLocal, Window? owner)
+	{
 		try
 		{
 			await _metadata.LoadDefinitionsAsync();
@@ -909,18 +960,18 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		}
 		catch (Exception ex)
 		{
-			string reason = (hadLocal ? Texts.MetadataLoadFailed : Texts.LocalMetadataMissing);
-			if (interactive)
+			string reason = hadLocal ? Texts.MetadataLoadFailed : Texts.LocalMetadataMissing;
+			if (owner is not null)
 			{
-				await MessageDialog.ShowAsync(_owner, Texts.Warning, reason + "\n" + ex.Message, Texts.Ok);
+				await MessageDialog.ShowAsync(owner, Texts.Warning, reason + "\n" + ex.Message, Texts.Ok);
 			}
 			else
 			{
 				ShowNotice(reason, NoticeKind.Warning, NoticeActor.App);
 			}
 		}
+
 		RefreshMetadataTimestamp();
-		return updated;
 	}
 
 	private void RefreshMetadataTimestamp()
@@ -1005,14 +1056,18 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		}
 	}
 
+	/// <summary>
+	/// Announces firmware newer than the one on the board. It runs when the board
+	/// connects, because until then its version is the one thing the app cannot know.
+	/// </summary>
 	private async Task CheckFirmwareUpdateAsync()
 	{
 		if (_configuration.Config.CheckForFwUpdates && !string.IsNullOrWhiteSpace(_monitor.FirmwareVersion))
 		{
-			AvailableRelease update = await _updates.GetFirmwareUpdateAsync(_monitor.FirmwareVersion);
-			if ((object)update != null)
+			AvailableRelease? update = await _updates.GetFirmwareUpdateAsync(_monitor.FirmwareVersion);
+			if (update is not null && _owner is { } owner)
 			{
-				await MessageDialog.ShowLinkAsync(_owner, Texts.Warning, $"{Texts.NewFirmwareRelease}\n\n{Texts.InstalledVersion}: {_monitor.FirmwareVersion}\n{Texts.LatestVersion}: v{update.Version}", Texts.Ok, Texts.Download + " v" + update.Version, update.Url);
+				await MessageDialog.ShowLinkAsync(owner, Texts.Warning, $"{Texts.NewFirmwareRelease}\n\n{Texts.InstalledVersion}: {_monitor.FirmwareVersion}\n{Texts.LatestVersion}: v{update.Version}", Texts.Ok, Texts.OpenRelease, update.Url);
 			}
 		}
 	}

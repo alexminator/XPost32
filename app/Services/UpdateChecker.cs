@@ -30,15 +30,14 @@ public sealed class UpdateChecker
     private const string AppTagPrefix = "app-v";
     private const string FirmwareTagPrefix = "v";
 
-    private static readonly HttpClient Http = CreateClient();
+    private readonly ConfigurationService _configuration;
 
-    private static HttpClient CreateClient()
-    {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-        // GitHub's API rejects requests without a User-Agent.
-        client.DefaultRequestHeaders.Add("User-Agent", "XPost32Monitor");
-        return client;
-    }
+    /// <summary>
+    /// Takes the configuration instead of a finished client: the network section of the
+    /// settings dialog can change the proxy while the app runs, and the checks have to
+    /// follow it without a restart.
+    /// </summary>
+    public UpdateChecker(ConfigurationService configuration) => _configuration = configuration;
 
     public async Task<AvailableRelease?> GetAppUpdateAsync(string localVersion, CancellationToken cancellationToken = default) =>
         await GetNewerReleaseAsync(AppRepository, AppTagPrefix, AppReleasesUrl, localVersion, cancellationToken);
@@ -46,7 +45,7 @@ public sealed class UpdateChecker
     public async Task<AvailableRelease?> GetFirmwareUpdateAsync(string localVersion, CancellationToken cancellationToken = default) =>
         await GetNewerReleaseAsync(FirmwareRepository, FirmwareTagPrefix, FirmwareReleasesUrl, localVersion, cancellationToken);
 
-    private static async Task<AvailableRelease?> GetNewerReleaseAsync(
+    private async Task<AvailableRelease?> GetNewerReleaseAsync(
         string repository,
         string tagPrefix,
         string fallbackUrl,
@@ -81,14 +80,15 @@ public sealed class UpdateChecker
         return null;
     }
 
-    private static async Task<ReleaseDefinition[]?> GetReleasesAsync(
+    private async Task<ReleaseDefinition[]?> GetReleasesAsync(
         string repository,
         CancellationToken cancellationToken)
     {
         try
         {
+            using var http = HttpClients.Create(_configuration.Config, TimeSpan.FromSeconds(20));
             var url = $"https://api.github.com/repos/{repository}/releases?per_page=30";
-            var json = await Http.GetStringAsync(url, cancellationToken);
+            var json = await http.GetStringAsync(url, cancellationToken);
             return JsonSerializer.Deserialize<ReleaseDefinition[]>(json);
         }
         catch (Exception)

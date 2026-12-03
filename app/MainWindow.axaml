@@ -338,10 +338,25 @@
         </Grid>
   
         <Border Grid.Row="1" Classes="panel logPanel" Padding="6">
-          <ListBox x:Name="LogList"
-                   ItemsSource="{Binding Entries}"
-                   SelectedItem="{Binding SelectedLogEntry, Mode=TwoWay}"
-                   Background="Transparent" BorderThickness="0">
+          <Grid RowDefinitions="Auto,*">
+            <!-- The log is a code stream whose columns are not self-explanatory (SMC,
+                 0x…, catalogue name); the header names them. Same widths and spacing as
+                 the row template below, and the time cell follows the timestamp toggle. -->
+            <Grid ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="10" Margin="4,0,4,4">
+              <TextBlock Text="{Binding Texts.Timestamp}" Classes="logHeader"
+                         IsVisible="{Binding ShowTimestamps}" />
+              <TextBlock Grid.Column="1" Text="{Binding Texts.LogColumnFlavor}"
+                         Classes="logHeader" Width="44" />
+              <TextBlock Grid.Column="2" Text="{Binding Texts.LogColumnCode}"
+                         Classes="logHeader" Width="58" />
+              <TextBlock Grid.Column="3" Text="{Binding Texts.LogColumnName}"
+                         Classes="logHeader" />
+            </Grid>
+
+            <ListBox Grid.Row="1" x:Name="LogList"
+                     ItemsSource="{Binding Entries}"
+                     SelectedItem="{Binding SelectedLogEntry, Mode=TwoWay}"
+                     Background="Transparent" BorderThickness="0">
             <ListBox.ItemTemplate>
               <!-- One line per code, nothing else: the log is the code stream (flavor,
                    code, catalogue name). The diagnosis is the summary card's job, and
@@ -370,7 +385,8 @@
                 </Grid>
               </DataTemplate>
             </ListBox.ItemTemplate>
-          </ListBox>
+            </ListBox>
+          </Grid>
         </Border>
   
         <!-- Selected row: the one place the full diagnosis of a code is readable. -->

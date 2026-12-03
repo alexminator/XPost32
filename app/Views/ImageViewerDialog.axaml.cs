@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using XPost32Monitor.Utils;
 
 namespace XPost32Monitor.Views;
 
@@ -21,6 +22,10 @@ public partial class ImageViewerDialog : Window
     public ImageViewerDialog(string title, IImage? image)
     {
         InitializeComponent();
+
+        // The drawings are what the dialog is for, but a window taller than the screen
+        // hides its own title bar, so it would show the picture and no way to close it.
+        WindowSizing.FitToScreen(this);
 
         Title = title;
         Picture.Source = image;

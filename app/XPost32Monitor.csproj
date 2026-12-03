@@ -17,6 +17,15 @@
     <Version>0.7.0</Version>
   </PropertyGroup>
 
+  <!-- Windows 11 Smart App Control blocks the unsigned apphost that a local build emits
+       (the build patches the signed Microsoft host, which invalidates its signature), so
+       `dotnet run` is refused. Without an apphost the SDK runs the dll through the signed
+       dotnet muxer, which Smart App Control trusts. Release keeps the exe: that is what
+       gets published. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
+    <UseAppHost>false</UseAppHost>
+  </PropertyGroup>
+
   <ItemGroup>
     <AvaloniaResource Include="Assets/**" />
   </ItemGroup>

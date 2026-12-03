@@ -384,6 +384,51 @@ r0.4 1core") from `@chip` next to the firmware version.
   repeated the app version a second time. The App tag is a `Button.tag` because five clicks
   still unlock the debug tools. The only link there is a `Button.primary pill` on the right
   opening xboxresearch.com; the Ko-fi donate link was removed.
+- Settings (`Views/ConfigurationDialog`) is a 500x560 DIP dialog with the three update
+  checks grouped under *Updates*, in start-up order (app, then firmware, then catalogue),
+  and the proxy under *Network*. All three checks say the same thing (*notify about new
+  ...*): none of them installs anything on its own.
+  The app and firmware notices only offer a link to GitHub; the catalogue one asks
+  first, then downloads in-app, which is why its button is the only one named as an
+  action ("Actualizar catálogo") instead of a second "check". That button forces the
+  check even when the automatic one is off, and passes the dialog itself as modal
+  owner - parented to the main window, the confirmation opened behind the dialog and
+  looked dead. The outcome is printed inline (`CatalogueUpdateResult`: updated / up to
+  date with its date / server unreachable / error); `MetadataService.LastCheckFailed`
+  separates "up to date" from "offline", which the old single bool conflated.
+- Start-up order is app notice, then the catalogue question, then - on the first board
+  connection - the firmware notice. Each is about a different thing, and a question
+  about replacing files should not come before the user knows the app is current.
+  `MainWindowViewModel.CheckAppUpdateAsync` / `RefreshCatalogueAsync` /
+  `CheckFirmwareUpdateAsync` own them; the last one runs on connect because until then
+  the board's version is the one thing the app cannot know.
+- Network: `Services/HttpClients` builds the client for the catalogue download and the
+  release checks from the *Network* section (or Windows' own proxy when the switch is
+  off). It is built per request because the dialog can change the proxy while the app
+  runs, and the browser links are deliberately not there: `UseShellExecute` already
+  follows the system proxy. Under the *Proxy* header the form is server + port side by
+  side (a separate port box cannot contradict the host, and the port is the one thing
+  always needed), then name, then password; the three switches (use a proxy, HTTP,
+  HTTPS) and "Probar la conexión" close the block. The scheme switches need
+  `SchemeWebProxy` because `HttpClientHandler` only knows "proxy on" or "off"; the test
+  button sends one headers-only request to the catalogue's meta.json through the values
+  as typed, so a pass means the catalogue will be reachable and not some unrelated
+  host. The password is plain text in `config.json` and the UI says so. These keys did
+  not bump `AppConfiguration.CurrentFormatVersion`: a config.json without them
+  deserializes to the defaults, while a bump would discard every user's settings.
+- Debug builds set `UseAppHost=false`. Windows 11 Smart App Control blocks a locally
+  built exe because the build patches Microsoft's signed apphost, which invalidates the
+  signature, and the binary has no reputation; without an apphost `dotnet run` goes
+  through the signed dotnet muxer. `RestartApplication` adds the entry assembly when
+  `ProcessPath` is `dotnet`, or the language change would relaunch bare `dotnet.exe`.
+  Release/publish keep the exe, so a published build is still unsigned and a machine with
+  Smart App Control on will refuse it until it is signed with a CA in the Trusted Root
+  Program (or Smart App Control is turned off, which is one-way).
+- The log's column titles (time, type, code, name) are a small `TextBlock.logHeader` row
+  with the same widths as the rows, and the time cell follows `ShowTimestamps`. Fluent
+  paints a checked box with the system accent (blue by default), so every theme
+  dictionary overrides `CheckBoxCheckBackgroundFillChecked*`, `CheckBoxCheckGlyphForegroundChecked`
+  and the unchecked stroke with the green family.
 - Buttons are one green family in three weights, not "green primary + grey everything
   else": `Button.primary` is the filled accent (Connect, auto-scroll, the site link),
   `Button.secondary` the accent as a tinted surface with an accent outline and accent text
@@ -417,6 +462,17 @@ r0.4 1core") from `@chip` next to the firmware version.
   the tooltips green instead of white. If Avalonia renames one of those keys the surface
   silently reverts to Fluent's palette, so check them against the Fluent `Controls/*.xaml`
   when bumping Avalonia.
+- Window sizes are a preference, not a fixed frame: every window calls
+  `WindowSizing.FitToScreen` (`app/Utils/`) so it opens inside its monitor's working area
+  and shrinks again when the monitor or its resolution changes (it never grows, so a size
+  the user picked survives). The main window passes `fillHeight: true`: on the first open
+  its height follows the work area, because on a 1080p screen the extra rows all go to
+  the log and the old 800 DIP left empty space below it; dialogs keep their XAML height.
+  Both the size and the position keep a 24 DIP gap per edge, so the frame never sits
+  flush against the screen border or the taskbar.
+  The fit also re-clamps the window position, because `CenterOwner` centres a dialog with
+  its *old* size - shrinking the 980x760 image viewer afterwards left its title bar (the
+  only close button) above the work area on a 768-row screen.
 - `assets/xpost32-logo.png` is the full-res 1495x375 master of the wordmark;
   `app/Assets/brand/xpost32-logo.png` is the 748x188 downscale the UI loads, and
   `xpost32-logo-light.png` is the light-theme variant (silver "32" recoloured green).
@@ -439,6 +495,10 @@ r0.4 1core") from `@chip` next to the firmware version.
 - Don't silently drop codes; `takeDroppedCodeCount()` exists to report a full queue.
 - No test suite. Verification = build + boot log over serial (and, for UI work, the user
   watching the panel - state clearly when a visual result was not verified).
+- **Never build, publish, tag or create releases on your own initiative.** The user runs
+  the desktop app with `dotnet run` from `app/` and decides when to compile the firmware
+  or cut a release; do it only when they explicitly ask. Do not leave `publish` folders
+  or version bumps behind from a build nobody requested.
 
 ## Versioning and git
 
