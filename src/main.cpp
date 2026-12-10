@@ -84,7 +84,7 @@ constexpr uint16_t CREDITS_FORK_MS = 2500;
 
 // Fixed-size command buffer: no heap churn in a REPL that lives for the whole
 // uptime, and no unbounded growth from a stuck key. 64 bytes fit the longest
-// protocol v2 line ('set cfg mirror=0 portrait=0 ts=0 colors=1' is 43).
+// protocol v2 line ('set cfg mirror=0 ts=0 colors=1' is 30).
 constexpr uint8_t REPL_BUFFER_SIZE = 64;
 char inputBuffer[REPL_BUFFER_SIZE] = {0};
 uint8_t inputLen = 0;
@@ -391,7 +391,6 @@ void printHelp() {
     Serial.println("\r\nPOST modifiers:");
     Serial.println("  ts      - Toggle showing timestamps");
     Serial.println("  colors  - Print colors over serial");
-    Serial.println("  rotate  - Rotate display");
     Serial.println("  mirror  - Mirror display");
     Serial.println("\r\nConfig:");
     Serial.println("  config  - Show config");
@@ -408,7 +407,7 @@ void printHelp() {
     Serial.println("  ping            - @pong <boot> <uptimeMs> <phase>, also while monitoring");
     Serial.println("  state           - @state boot|repl|monitor|command");
     Serial.println("  get cfg         - Machine-readable config block");
-    Serial.println("  set cfg ts=1    - Set absolute values (mirror, portrait, ts, colors)");
+    Serial.println("  set cfg ts=1    - Set absolute values (mirror, ts, colors)");
     Serial.println("  bye             - End the session and return to the logo");
 }
 
@@ -421,9 +420,8 @@ void printHelp() {
  */
 
 void printCfgMachine() {
-    Serial.printf("@cfg mirror=%u portrait=%u ts=%u colors=%u sda=%u scl=%u\r\n",
+    Serial.printf("@cfg mirror=%u ts=%u colors=%u sda=%u scl=%u\r\n",
                   cfg.isDisplayMirrored() ? 1 : 0,
-                  cfg.isRotationPortrait() ? 1 : 0,
                   cfg.isPostPrintTimestamps() ? 1 : 0,
                   cfg.isSerialPrintColors() ? 1 : 0,
                   cfg.getXboxSdaPin(),
@@ -523,7 +521,7 @@ void printHello() {
     proto2Active = true;
 }
 
-enum CfgKey : uint8_t { CFG_KEY_MIRROR, CFG_KEY_PORTRAIT, CFG_KEY_TS, CFG_KEY_COLORS };
+enum CfgKey : uint8_t { CFG_KEY_MIRROR, CFG_KEY_TS, CFG_KEY_COLORS };
 
 // Absolute setters, unlike the legacy toggles: retrying a 'set cfg' line cannot
 // flip the setting back, which is what made the app stop sending 'colors'.
@@ -554,8 +552,6 @@ bool applyCfgSet(const char *args) {
         const char *value = eq + 1;
         if (strcmp(key, "mirror") == 0) {
             keys[count] = CFG_KEY_MIRROR;
-        } else if (strcmp(key, "portrait") == 0) {
-            keys[count] = CFG_KEY_PORTRAIT;
         } else if (strcmp(key, "ts") == 0) {
             keys[count] = CFG_KEY_TS;
         } else if (strcmp(key, "colors") == 0) {
@@ -583,11 +579,6 @@ bool applyCfgSet(const char *args) {
             case CFG_KEY_MIRROR:
                 cfg.setDisplayMirrored(values[i]);
                 runtimeState.display()->setMirroring(values[i]);
-                break;
-            case CFG_KEY_PORTRAIT:
-                cfg.setRotationPortrait(values[i]);
-                runtimeState.display()->setRotation(
-                    values[i] ? DISPLAY_PORTRAIT : DISPLAY_LANDSCAPE);
                 break;
             case CFG_KEY_TS:
                 cfg.setPostPrintTimestamps(values[i]);
@@ -697,8 +688,6 @@ void executeReplCommand() {
 
     if (strcmp(inputBuffer, "post") == 0) {
         runtimeState.setCurrentState(STATE_POST_MONITOR);
-    } else if (strcmp(inputBuffer, "rotate") == 0) {
-        runtimeState.setCurrentState(STATE_DISPLAY_ROTATE);
     } else if (strcmp(inputBuffer, "mirror") == 0) {
         runtimeState.setCurrentState(STATE_DISPLAY_MIRROR);
     } else if (strcmp(inputBuffer, "colors") == 0) {
@@ -981,12 +970,6 @@ void setup() {
                       runtimeState.display()->getAddress(),
                       runtimeState.display()->getDisplayWidth(),
                       runtimeState.display()->getDisplayHeight());
-        // Set display rotation
-        runtimeState.display()->setRotation(
-            cfg.isRotationPortrait()
-            ? DISPLAY_PORTRAIT
-            : DISPLAY_LANDSCAPE
-        );
         runtimeState.display()->setMirroring(cfg.isDisplayMirrored());
     } else {
         Serial.println("No display detected :(");
@@ -1054,6 +1037,7 @@ void loop() {
                 runtimeState.clearPostCodeQueue();
                 runtimeState.resetTimestamp();
                 runtimeState.display()->clear();
+                runtimeState.display()->resetCodeHistory();
                 monitorSawCode = false;
                 if (appGuideActive) {
                     // A monitor app is attached: keep its guide up rather than
@@ -1112,12 +1096,6 @@ void loop() {
             Serial.println("------------------");
             runtimeState.setCurrentState(STATE_POST_MONITOR);
             break;
-        case STATE_DISPLAY_ROTATE:
-            runtimeState.display()->toggleRotation();
-            cfg.toggleRotationPortrait();
-            print("Notice", "Display rotated");
-            runtimeState.setCurrentState(STATE_RETURN_TO_REPL);
-            break;
         case STATE_DISPLAY_MIRROR:
             runtimeState.display()->toggleMirroring();
             cfg.toggleDisplayMirrored();
@@ -1137,7 +1115,6 @@ void loop() {
         case STATE_CONFIG_SHOW:
             print("Notice", "Showing config");
             Serial.printf("Display mirrored:       %s\r\n", cfg.isDisplayMirrored() ? "ON" : "OFF");
-            Serial.printf("Disp rotation portrait: %s\r\n", cfg.isRotationPortrait() ? "ON" : "OFF");
             Serial.printf("Print timestamps:       %s\r\n", cfg.isPostPrintTimestamps() ? "ON" : "OFF");
             Serial.printf("Print colors:           %s\r\n", cfg.isSerialPrintColors() ? "ON" : "OFF");
             Serial.printf("I2C0 pins (Xbox bus):   SDA=%u SCL=%u\r\n", cfg.getXboxSdaPin(), cfg.getXboxSclPin());

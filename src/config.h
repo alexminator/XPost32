@@ -4,7 +4,7 @@
 #include <EEPROM.h>
 #include <CRC.h>
 
-#define CFG_VERSION  4
+#define CFG_VERSION  5
 #define CONFIG_ADDR  0x0
 #define EEPROM_SIZE  256
 #define CONFIG_MAGIC 0x30474643 // CFG0
@@ -18,29 +18,18 @@ typedef struct {
 
 typedef struct {
     uint8_t  disp_mirrored;          /* 0x00 */
-    uint8_t  disp_rotation_portrait; /* 0x01 */
-    uint8_t  serial_print_colors;    /* 0x02 */
-    uint8_t  post_print_timestamps;  /* 0x03 */
-    uint8_t  xbox_sda_pin;           /* 0x04 */
-    uint8_t  xbox_scl_pin;           /* 0x05 */
-} ConfigData, *PConfigData;          /* Total len: 0x06 */
+    uint8_t  serial_print_colors;    /* 0x01 */
+    uint8_t  post_print_timestamps;  /* 0x02 */
+    uint8_t  xbox_sda_pin;           /* 0x03 */
+    uint8_t  xbox_scl_pin;           /* 0x04 */
+} ConfigData, *PConfigData;          /* Total len: 0x05 */
 
 const uint8_t CFG_HEADER_SIZE = sizeof(ConfigHeader);
 const uint8_t CFG_DATA_SIZE = sizeof(ConfigData);
 
-enum ConfigValues {
-    CFG_DISPLAY_MIRRORED = 0,
-    CFG_ROTATION_PORTRAIT = 1,
-    CFG_PRINT_COLORS = 2,
-    CFG_PRINT_TIMESTAMPS = 3,
-    CFG_XBOX_SDA_PIN = 4,
-    CFG_XBOX_SCL_PIN = 5,
-};
-
 // Default configuration values
 const ConfigData DEFAULT_CONFIG = {
     .disp_mirrored = 0,
-    .disp_rotation_portrait = 0,
     .serial_print_colors = 1,
     .post_print_timestamps = 1,
     .xbox_sda_pin = PIN_SDA_XBOX,
@@ -110,7 +99,6 @@ class Config {
 
         // Getters
         bool isDisplayMirrored() const { return data.disp_mirrored; }
-        bool isRotationPortrait() const { return data.disp_rotation_portrait; }
         bool isSerialPrintColors() const { return data.serial_print_colors; }
         bool isPostPrintTimestamps() const { return data.post_print_timestamps; }
         uint8_t getXboxSdaPin() const { return data.xbox_sda_pin; }
@@ -118,14 +106,12 @@ class Config {
 
         // Setters
         void setDisplayMirrored(bool value) { data.disp_mirrored = value; }
-        void setRotationPortrait(bool value) { data.disp_rotation_portrait = value; }
         void setSerialPrintColors(bool value) { data.serial_print_colors = value; }
         void setPostPrintTimestamps(bool value) { data.post_print_timestamps = value; }
         void setXboxI2CPins(uint8_t sda, uint8_t scl) { data.xbox_sda_pin = sda; data.xbox_scl_pin = scl; }
 
         // Togglers
         void toggleDisplayMirrored() { data.disp_mirrored = !data.disp_mirrored; }
-        void toggleRotationPortrait() { data.disp_rotation_portrait = !data.disp_rotation_portrait; }
         void toggleSerialPrintColors() { data.serial_print_colors = !data.serial_print_colors; }
         void togglePostPrintTimestamps() { data.post_print_timestamps = !data.post_print_timestamps; }
 
@@ -151,13 +137,12 @@ class Config {
                     // unrelated flash contents past the old struct's length.
                     struct {
                         uint8_t disp_mirrored;
-                        uint8_t disp_rotation_portrait;
+                        uint8_t disp_rotation_portrait;  // read and ignored (see v4)
                         uint8_t serial_print_colors;
                         uint8_t post_print_timestamps;
                     } oldData = {0};
                     EEPROM.get(CONFIG_ADDR + CFG_HEADER_SIZE, oldData);
                     data.disp_mirrored = oldData.disp_mirrored;
-                    data.disp_rotation_portrait = oldData.disp_rotation_portrait;
                     data.serial_print_colors = oldData.serial_print_colors;
                     data.post_print_timestamps = oldData.post_print_timestamps;
                     data.xbox_sda_pin = DEFAULT_CONFIG.xbox_sda_pin;
@@ -169,7 +154,7 @@ class Config {
                     // v2 added the Xbox pin pair.
                     struct {
                         uint8_t disp_mirrored;
-                        uint8_t disp_rotation_portrait;
+                        uint8_t disp_rotation_portrait;  // read and ignored (see v4)
                         uint8_t serial_print_colors;
                         uint8_t post_print_timestamps;
                         uint8_t xbox_sda_pin;
@@ -177,7 +162,6 @@ class Config {
                     } oldData = {0};
                     EEPROM.get(CONFIG_ADDR + CFG_HEADER_SIZE, oldData);
                     data.disp_mirrored = oldData.disp_mirrored;
-                    data.disp_rotation_portrait = oldData.disp_rotation_portrait;
                     data.serial_print_colors = oldData.serial_print_colors;
                     data.post_print_timestamps = oldData.post_print_timestamps;
                     data.xbox_sda_pin = oldData.xbox_sda_pin;
@@ -191,7 +175,7 @@ class Config {
                     // the rest of the settings are kept.
                     struct {
                         uint8_t disp_mirrored;
-                        uint8_t disp_rotation_portrait;
+                        uint8_t disp_rotation_portrait;  // read and ignored (see v4)
                         uint8_t serial_print_colors;
                         uint8_t post_print_timestamps;
                         uint8_t xbox_sda_pin;
@@ -200,7 +184,29 @@ class Config {
                     } oldData = {0};
                     EEPROM.get(CONFIG_ADDR + CFG_HEADER_SIZE, oldData);
                     data.disp_mirrored = oldData.disp_mirrored;
-                    data.disp_rotation_portrait = oldData.disp_rotation_portrait;
+                    data.serial_print_colors = oldData.serial_print_colors;
+                    data.post_print_timestamps = oldData.post_print_timestamps;
+                    data.xbox_sda_pin = oldData.xbox_sda_pin;
+                    data.xbox_scl_pin = oldData.xbox_scl_pin;
+                    break;
+                }
+
+                case 4: {
+                    // v4 held a portrait flag for the 128x32 layout. The panel is
+                    // fixed landscape now (128x64 has room for the history), so
+                    // the flag is dropped: a config saved while portrait was ON
+                    // must not be reinterpreted as something else. Everything
+                    // after it moves down one byte in the current layout.
+                    struct {
+                        uint8_t disp_mirrored;
+                        uint8_t disp_rotation_portrait;  // dropped
+                        uint8_t serial_print_colors;
+                        uint8_t post_print_timestamps;
+                        uint8_t xbox_sda_pin;
+                        uint8_t xbox_scl_pin;
+                    } oldData = {0};
+                    EEPROM.get(CONFIG_ADDR + CFG_HEADER_SIZE, oldData);
+                    data.disp_mirrored = oldData.disp_mirrored;
                     data.serial_print_colors = oldData.serial_print_colors;
                     data.post_print_timestamps = oldData.post_print_timestamps;
                     data.xbox_sda_pin = oldData.xbox_sda_pin;

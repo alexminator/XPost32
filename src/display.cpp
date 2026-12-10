@@ -304,8 +304,15 @@ bool Display::begin() {
     display->begin();
 
     initialized = true;
-    setRotation(currentRotation);
+    applyOrientation();
     return true;
+}
+
+void Display::applyOrientation() {
+    display->setDisplayRotation(mirrored ? U8G2_R2 : U8G2_R0);
+    display->clearBuffer();
+    // The shadow describes the old orientation; the next push has to send it all.
+    panelShadowValid = false;
 }
 
 void Display::printMessage(const char* header, const char *text, int durationMs) {
@@ -313,13 +320,10 @@ void Display::printMessage(const char* header, const char *text, int durationMs)
         return;
     }
 
-    DisplayRotation prevRotation = currentRotation;
-
     clear();
-    setRotation(DISPLAY_LANDSCAPE);
 
-    // Relative so the same layout sits centred on a 32- and a 64-row panel
-    // (on 32 rows this is the original 12 / 28).
+    // Centred in the panel, so a message reads the same during the boot screens
+    // and on the 64-row module this fork targets.
     const int16_t mid = display->getDisplayHeight() / 2;
 
     display->setFont(FONT_SMALL);
@@ -342,8 +346,6 @@ void Display::printMessage(const char* header, const char *text, int durationMs)
         waitMs(durationMs);
         clear();
     }
-
-    setRotation(prevRotation);
 }
 
 // Two-colour panel layout: labels sit inside the yellow band, the large text is
@@ -365,10 +367,7 @@ void Display::printFwBanner(const char *version, const char *date, int durationM
         return;
     }
 
-    DisplayRotation prevRotation = currentRotation;
-
     clear();
-    setRotation(DISPLAY_LANDSCAPE);
 
     // "FW" lives in the yellow band, the rest of the banner in the blue area.
     display->setFont(FONT_SMALL);
@@ -388,8 +387,6 @@ void Display::printFwBanner(const char *version, const char *date, int durationM
         waitMs(durationMs);
         clear();
     }
-
-    setRotation(prevRotation);
 }
 
 void Display::printBootTitle(const char *title, int durationMs) {
@@ -397,10 +394,7 @@ void Display::printBootTitle(const char *title, int durationMs) {
         return;
     }
 
-    DisplayRotation prevRotation = currentRotation;
-
     clear();
-    setRotation(DISPLAY_LANDSCAPE);
 
     // Blue area only: the band is left black on purpose.
     display->setFont(FONT_LARGE);
@@ -411,8 +405,6 @@ void Display::printBootTitle(const char *title, int durationMs) {
         waitMs(durationMs);
         clear();
     }
-
-    setRotation(prevRotation);
 }
 
 void Display::drawBootAuthorFrame(const char *bandText, const char *author, int16_t authorX) {
@@ -429,9 +421,6 @@ void Display::printBootAuthor(const char *bandText, const char *author, int dura
     if (!initialized) {
         return;
     }
-
-    DisplayRotation prevRotation = currentRotation;
-    setRotation(DISPLAY_LANDSCAPE);
 
     display->setFont(FONT_LARGE);
     const int16_t width = display->getDisplayWidth();
@@ -453,7 +442,6 @@ void Display::printBootAuthor(const char *bandText, const char *author, int dura
         interrupted = bootInterruptedNow();
     }
     if (interrupted) {
-        setRotation(prevRotation);
         return;
     }
     drawBootAuthorFrame(bandText, author, targetX);
@@ -462,8 +450,6 @@ void Display::printBootAuthor(const char *bandText, const char *author, int dura
         waitMs(durationMs);
         clear();
     }
-
-    setRotation(prevRotation);
 }
 
 void Display::printBootLines(const char *bandText, const char *text, int durationMs) {
@@ -471,10 +457,7 @@ void Display::printBootLines(const char *bandText, const char *text, int duratio
         return;
     }
 
-    DisplayRotation prevRotation = currentRotation;
-
     clear();
-    setRotation(DISPLAY_LANDSCAPE);
 
     display->setFont(FONT_SMALL);
     printCenteredH(bandText, BAND_BASELINE);
@@ -490,8 +473,6 @@ void Display::printBootLines(const char *bandText, const char *text, int duratio
         waitMs(durationMs);
         clear();
     }
-
-    setRotation(prevRotation);
 }
 
 void Display::printAppGuide(const char *bandText, const char *line1, const char *line2,
@@ -500,10 +481,7 @@ void Display::printAppGuide(const char *bandText, const char *line1, const char 
         return;
     }
 
-    DisplayRotation prevRotation = currentRotation;
-
     clear();
-    setRotation(DISPLAY_LANDSCAPE);
 
     display->setFont(FONT_SMALL);
     printCenteredH(bandText, BAND_BASELINE);
@@ -527,8 +505,6 @@ void Display::printAppGuide(const char *bandText, const char *line1, const char 
         waitMs(durationMs);
         clear();
     }
-
-    setRotation(prevRotation);
 }
 
 int16_t Display::bandTextWidth(const char *text) {
@@ -661,33 +637,58 @@ void Display::printCenteredH(const char *text, int16_t y) {
     display->drawStr(x, y, text);
 }
 
+void Display::resetCodeHistory() {
+    historyCodes[0] = historyCodes[1] = 0;
+    historyFlavors[0] = historyFlavors[1] = nullptr;
+    codeSeq = 0;
+}
+
 void Display::printCode(uint64_t code, const char *flavor) {
     if (!initialized) {
         return;
     }
 
-    if (isDisplayPortrait() && cursorY >= display->getDisplayWidth()) {
-        clear();
-    }
-    else if (isDisplayLandscape()) {
-        // On portrait mode we want to keep older lines
-        clear();
+    // A console streams codes far faster than a person can write them down, so the
+    // two codes before this one stay on the panel: that is the space the 128x32
+    // modules did not have, and what made upstream rotate the whole screen.
+    if (codeSeq < UINT16_MAX) {
+        codeSeq++;
     }
 
+    clear();
+
+    // Yellow band: flavor on the left, position in this session on the right.
+    display->setFont(FONT_SMALL);
+    display->drawStr(0, BAND_BASELINE, flavor);
+    char seqBuf[8];
+    snprintf(seqBuf, sizeof(seqBuf), "#%u", (unsigned)codeSeq);
+    const int16_t seqWidth = (int16_t)display->getStrWidth(seqBuf);
+    display->drawStr((int16_t)(display->getDisplayWidth() - seqWidth), BAND_BASELINE, seqBuf);
+
+    // Blue area: the two previous codes, oldest on top. Baselines 26 and 36 keep
+    // them clear of the band seam and of the large line below.
+    static constexpr int16_t HISTORY_BASELINES[2] = {26, 36};
+    for (uint8_t i = 0; i < 2; i++) {
+        if (historyFlavors[i] == nullptr) {
+            continue;
+        }
+        char lineBuf[CODEBUF_SZ + 8];
+        snprintf(lineBuf, sizeof(lineBuf), "%s %04llX", historyFlavors[i],
+                 (unsigned long long)historyCodes[i]);
+        printCenteredH(lineBuf, HISTORY_BASELINES[i]);
+    }
+
+    // Newest code, large, on the last line the 22 px font fits.
     snprintf(codeBuf, CODEBUF_SZ, "%04llX", (unsigned long long)code);
-
-    if (isDisplayLandscape()) {
-        display->setFont(FONT_LARGE);
-        printCenteredH(codeBuf, display->getDisplayHeight() - 4);
-
-        // Print Code flavor in the top-left corner
-        display->setFont(FONT_SMALL);
-        display->drawStr(0, 8, flavor);
-    } else {
-        display->setFont(FONT_SMALL);
-        cursorY += display->getMaxCharHeight() + 1;
-        display->drawStr(0, cursorY, codeBuf);
-    }
+    display->setFont(FONT_LARGE);
+    printCenteredH(codeBuf, display->getDisplayHeight() - 4);
 
     push();
+
+    // Only after drawing: this code is the "new" one, the two on screen were
+    // already history when the frame was composed.
+    historyFlavors[1] = historyFlavors[0];
+    historyCodes[1] = historyCodes[0];
+    historyFlavors[0] = flavor;
+    historyCodes[0] = code;
 }

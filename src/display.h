@@ -21,21 +21,6 @@ uint32_t displaySwI2cNackCount();
 
 #define CODEBUF_SZ 18
 
-enum DisplayRotation {
-    DISPLAY_LANDSCAPE = 0,
-    DISPLAY_PORTRAIT = 1,
-};
-
-static inline const u8g2_cb_t *getInternalRotation(DisplayRotation rotation, bool mirrored) {
-    if (rotation == DISPLAY_LANDSCAPE) {
-        return mirrored ? U8G2_R2 : U8G2_R0;
-    } else if (rotation == DISPLAY_PORTRAIT) {
-        return mirrored ? U8G2_R3 : U8G2_R1;
-    }
-
-    return U8G2_R0;
-}
-
 class Display {
 public:
     // The U8G2 instance is owned by the caller and referenced, never copied:
@@ -61,37 +46,18 @@ public:
     uint8_t getDisplayWidth() const { return display->getDisplayWidth(); }
     uint8_t getDisplayHeight() const { return display->getDisplayHeight(); }
 
-    bool isDisplayLandscape() {
-        return (currentRotation == DISPLAY_LANDSCAPE);
-    }
-
-    bool isDisplayPortrait() {
-        return (currentRotation == DISPLAY_PORTRAIT);
-    }
-
-    void setRotation(DisplayRotation rotation) {
+    // Only the 180-degree flip is left: the panel is always mounted landscape, but
+    // some enclosures put it in upside down. `mirrored` is U8G2_R2, not a horizontal
+    // mirror - u8g2 can only rotate the buffer, and rotating 180 is what the bench
+    // needs. It also invalidates the shadow copy: the same bytes now describe a
+    // different orientation on the panel.
+    void setMirroring(bool mirrorDisplay) {
         if (!initialized) {
             return;
         }
 
-        display->setDisplayRotation(getInternalRotation(rotation, mirrored));
-        display->clearBuffer();
-        cursorY = 0;
-
-        currentRotation = rotation;
-    }
-
-    void toggleRotation() {
-        setRotation(
-            isDisplayLandscape()
-            ? DISPLAY_PORTRAIT
-            : DISPLAY_LANDSCAPE
-        );
-    }
-
-    void setMirroring(bool mirrorDisplay) {
         mirrored = mirrorDisplay;
-        setRotation(currentRotation);
+        applyOrientation();
     }
 
     void toggleMirroring() {
@@ -104,13 +70,12 @@ public:
         }
 
         display->clearBuffer();
-        cursorY = 0;
     }
 
     void printMessage(const char *header, const char *text, int durationMs = 1000);
     // Two-colour 0.96" panels light their top rows yellow and the rest blue.
-    // The boot layout uses that split: labels go in the band, the large text
-    // stays in the blue area below it.
+    // The layouts use that split: labels go in the band, the large text stays in
+    // the blue area below it.
     static constexpr uint8_t YELLOW_BAND_ROWS = 16;
 
     // FW banner: "FW" inside the yellow band, version and build date each on
@@ -152,19 +117,33 @@ public:
     // responsive. Use it instead of u8g2's sendBuffer() everywhere.
     void push();
     void printCenteredH(const char *text, int16_t y);
+    // POST layout for the 128x64 panel: flavor and the session's code number in
+    // the yellow band, the two codes before this one in the blue area, and the
+    // newest code large at the bottom. Older codes stay on the glass, which a
+    // 128x32 panel could not afford - that is why upstream rotated it.
     void printCode(uint64_t code, const char *flavor);
+    // Drops the history and the code counter; called whenever a monitor session
+    // starts, so a new reading does not begin with the previous boot's codes.
+    void resetCodeHistory();
 private:
     // One frame of the author slide: band label plus the title at authorX.
     void drawBootAuthorFrame(const char *bandText, const char *author, int16_t authorX);
 
+    // Applies `mirrored` to u8g2 and forgets what the panel holds: a new
+    // orientation cannot be diffed against the previous frames.
+    void applyOrientation();
+
     uint8_t address;
     uint8_t _sdaPin;
     uint8_t _sclPin;
-    DisplayRotation currentRotation = DISPLAY_LANDSCAPE;
     U8G2 *display;
     bool mirrored = false;
     bool initialized = false;
-    int16_t cursorY = 0;
+    // Last two codes drawn below the band, newest first; a null flavor means the
+    // slot is still empty (0 is a valid code word, so it cannot be the marker).
+    uint64_t historyCodes[2] = {0, 0};
+    const char *historyFlavors[2] = {nullptr, nullptr};
+    uint16_t codeSeq = 0;
     // What the panel is currently showing, for the dirty-region diff in push().
     // Invalid until the first push, which then sends everything.
     static constexpr uint16_t PANEL_SHADOW_BYTES = 128 * 64 / 8;

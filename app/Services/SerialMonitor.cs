@@ -74,7 +74,6 @@ public sealed class SerialMonitor : IDisposable
     private TaskCompletionSource<bool>? _versionTcs;
     private TaskCompletionSource<bool>? _configTcs;
     private bool _configMirrorSeen;
-    private bool _configPortraitSeen;
     private bool _configTimestampsSeen;
     private TaskCompletionSource<bool>? _helloTcs;
     private Timer? _heartbeat;
@@ -433,7 +432,7 @@ public sealed class SerialMonitor : IDisposable
         _versionTcs = null;
         _configTcs = null;
         _helloTcs = null;
-        _configMirrorSeen = _configPortraitSeen = _configTimestampsSeen = false;
+        _configMirrorSeen = _configTimestampsSeen = false;
         _missedPongs = 0;
         MirrorDisplay = PortraitMode = PrintTimestamps = PrintColors = false;
         ProtoVersion = 0;
@@ -668,8 +667,9 @@ public sealed class SerialMonitor : IDisposable
         }
         else if (PostCodeParser.TryParseOnOff(line, "Disp rotation portrait") is bool portrait)
         {
+            // Firmware from before the 128x64 layout still prints this; the panel is
+            // always landscape now, so it is read for completeness and not required.
             PortraitMode = portrait;
-            _configPortraitSeen = true;
         }
         else if (PostCodeParser.TryParseOnOff(line, "Print timestamps") is bool timestamps)
         {
@@ -681,8 +681,10 @@ public sealed class SerialMonitor : IDisposable
             PrintColors = colors;
 
             // Completing on the last key of the listing avoids a fixed sleep guessing when
-            // the reply ended.
-            if (_configMirrorSeen && _configPortraitSeen && _configTimestampsSeen)
+            // the reply ended. The rotation flag is NOT part of the condition: current
+            // firmware dropped it, and requiring it hung the legacy handshake on a
+            // board that prints mirror/ts/colors only.
+            if (_configMirrorSeen && _configTimestampsSeen)
             {
                 DeviceConfigChanged?.Invoke();
                 _configTcs?.TrySetResult(true);
