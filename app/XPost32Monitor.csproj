@@ -14,7 +14,12 @@
     <ApplicationIcon>Assets/icons/favicon.ico</ApplicationIcon>
     <!-- Shown in the title/footer and compared against GitHub tags for update checks;
          the release workflow overrides it with the pushed tag. -->
-    <Version>0.7.0</Version>
+    <Version>0.8.0</Version>
+    <!-- MSBuild 18 (the .NET 10 SDK) sends a UsingTask without a Runtime attribute to an
+         out-of-process task host, where Avalonia's netstandard2.0 build tasks fail to load
+         (MSB4061 "Type must be a type provided by the runtime"). Keeping them in process is
+         what lets a local `dotnet build` and the release workflow use the same command. -->
+    <DisableOutOfProcTaskHost>true</DisableOutOfProcTaskHost>
   </PropertyGroup>
 
   <!-- Windows 11 Smart App Control blocks the unsigned apphost that a local build emits
