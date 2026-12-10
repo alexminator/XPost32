@@ -404,7 +404,7 @@ void printHelp() {
     Serial.println("  CTRL+C  - Exit current mode and return to REPL");
     Serial.println("\r\nMonitor app (protocol v2):");
     Serial.println("  hello           - Identity block (@proto/@fw/@chip/@mac/@boot/@rst/@end)");
-    Serial.println("  ping            - @pong <boot> <uptimeMs> <phase>, also while monitoring");
+    Serial.println("  ping            - @pong <boot> <uptimeMs> <phase> <detail> dropped=N");
     Serial.println("  state           - @state boot|repl|monitor|command");
     Serial.println("  get cfg         - Machine-readable config block");
     Serial.println("  set cfg ts=1    - Set absolute values (mirror, ts, colors)");
@@ -611,10 +611,14 @@ bool executeMachineCommand() {
     }
     if (strcmp(inputBuffer, "ping") == 0) {
         // The phase rides along with the heartbeat: the app then knows the board
-        // is alive *and* what it is doing without a second command.
-        Serial.printf("@pong %lu %lu %s %s\r\n",
+        // is alive *and* what it is doing without a second command. The running
+        // drop total goes with it too, because the queue can overflow long after
+        // 'hello' and the app has no other way to notice the loss until it
+        // reconnects.
+        Serial.printf("@pong %lu %lu %s %s dropped=%lu\r\n",
                       (unsigned long)deviceBootCounter, (unsigned long)millis(),
-                      currentPhaseName(), currentPhaseDetail());
+                      currentPhaseName(), currentPhaseDetail(),
+                      (unsigned long)runtimeState.getTotalDroppedCodeCount());
         return true;
     }
     if (strcmp(inputBuffer, "state") == 0) {
@@ -1034,7 +1038,11 @@ void loop() {
             if (!postMonitorRunning) {
                 postMonitorRunning = true;
                 sendToReceiver(RESET_TIMESTAMP);
-                runtimeState.clearPostCodeQueue();
+                // Deliberately NOT clearing the queue: the receiver task starts
+                // before the boot screens, so a console powered up while they play
+                // has already delivered real codes. Dropping them here made the
+                // panel and the log miss the beginning of a boot - exactly the
+                // codes the operator boots the tool to see.
                 runtimeState.resetTimestamp();
                 runtimeState.display()->clear();
                 runtimeState.display()->resetCodeHistory();

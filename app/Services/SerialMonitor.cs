@@ -145,8 +145,10 @@ public sealed class SerialMonitor : IDisposable
 
     /// <summary>
     /// Codes the firmware had to drop because its receive queue was full, from
-    /// '@queue dropped=N'. The firmware never discards silently, so this is the one
-    /// number that tells whether the session lost anything.
+    /// '@queue dropped=N' and then from every '@pong'. The firmware never discards
+    /// silently, so this is the one number that tells whether the session lost
+    /// anything - and since a heartbeat carries it, a burst that overflows the
+    /// queue mid-session shows up without reconnecting.
     /// </summary>
     public uint QueueDropped { get; private set; }
 
@@ -859,6 +861,17 @@ public sealed class SerialMonitor : IDisposable
         if (parts.Length >= 4)
         {
             PhaseDetail = parts[3];
+        }
+
+        // The drop total rides along with the heartbeat (firmware from v0.6 on);
+        // the '@queue' line of 'hello' only describes the moment of connecting.
+        for (var i = 4; i < parts.Length; i++)
+        {
+            if (parts[i].StartsWith("dropped=", StringComparison.Ordinal) &&
+                uint.TryParse(parts[i]["dropped=".Length..], out var dropped))
+            {
+                QueueDropped = dropped;
+            }
         }
 
         // Any answer proves the link is alive, including one that arrives late.
