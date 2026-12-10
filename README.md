@@ -4,8 +4,8 @@
 
 Firmware for **ESP32 / ESP32-S3 / ESP32-C3** boards that listens to the Xbox One /
 Series POST bus (MAX6958 emulation) and prints the codes over USB serial, with an
-optional **0.96" SSD1306 OLED** that shows the last code plus a screen that tells you
-what to do.
+optional **0.96" SSD1306 OLED** that keeps the last codes on screen plus a screen that
+tells you what to do.
 
 It is a fork of [PicoDurangoPOST](https://github.com/xboxoneresearch/PicoDurangoPOST)
 by [@xboxoneresearch](https://github.com/xboxoneresearch) and is used with its desktop
@@ -34,6 +34,10 @@ presentation, idle animation, on-panel help and a connect that works at any mome
   credits (`Presented by` / `Alexminator`, `a fork of` / `Pico Durango Post`). The
   yellow band at the top of these modules is used for labels, the blue area for the
   large text.
+- **POST layout for the 128x64 panel**: the flavor and the session's code number in the
+  yellow band, the two codes before the current one in the blue area and the newest one
+  large at the bottom, so a burst can be read back without the serial log. A new code no
+  longer wipes the panel.
 - **Idle Xbox-logo animation** once POST monitoring starts, followed by two reminders that
   alternate through the yellow band: "Con la aplicacion abierta y conectado al PC: elige
   puerto, modelo de Xbox y presiona conectar" and "Sin conexion al PC: enciende la Xbox
@@ -122,8 +126,7 @@ middle of the boot animation.
 | `version` | Print `FW: <version> <build date>` over serial only, panel untouched |
 | `config` | Show the current settings |
 | `save` | Persist the current settings in flash (EEPROM emulation) |
-| `rotate` | Toggle portrait/landscape orientation |
-| `mirror` | Toggle horizontal mirroring |
+| `mirror` | Flip the panel 180 degrees (for an upside-down mount) |
 | `colors` | Toggle ANSI colours in the serial output |
 | `ts` | Toggle the `(+mS)` timestamp suffix on each code |
 | `i2c0 <sda> <scl>` | Re-pin the POST bus at runtime, e.g. `i2c0 20 21` (validated per SoC) |
@@ -223,8 +226,9 @@ keeps working as a serial-only reader.
 
 ![OLED Display with POST code](./assets/display.jpg)
 
-The photos in this repository were taken with firmware v0.2.3; the layout (band labels,
-large code, guide steps) is the same one described above.
+The photos in this repository were taken with firmware v0.2.3: the band labels and the
+large code look the same, but the POST screen now also keeps the two previous codes and
+the session's code number, so the photo only shows the bottom line.
 
 ## Build and flash
 

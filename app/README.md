@@ -82,9 +82,12 @@ file-by-file analysis), with its own look and without its connection bugs:
   a link to the releases page.
 - **Hidden debug tools** (five clicks on the version): fill the log with test rows and
   decode a single code against all four flavors.
-- **Device state**: the handshake also reads `config` (mirror, portrait, timestamps,
-  colours). It deliberately does *not* send `colors`: that command toggles the setting, so
-  the original app turned colours off whenever they were already on.
+- **Device state**: with v2 firmware the identity comes in one `hello` block; a legacy
+  board falls back to `version`, `config` and `post`, and that reply ends on its last line
+  (`Print colors`), so nothing sleeps guessing where it stopped. The app deliberately does
+  *not* send `colors`: that command toggles the setting, so the original app turned colours
+  off whenever they were already on. The board's panel and log settings are not kept - no
+  screen shows them.
 
 Settings and the catalogue cache live in `%LOCALAPPDATA%\XPost32Monitor`
 (`config.json`, `meta/`), not next to the exe: Program Files is read-only and the
@@ -162,7 +165,7 @@ machine block and the app goes straight to `post`:
 @uptime 12000
 @display ssd1306 128x64 present=0 ackfail=0
 @queue dropped=0
-@cfg mirror=0 portrait=0 ts=1 colors=1 sda=8 scl=9
+@cfg mirror=0 ts=1 colors=1 sda=8 scl=9
 @end
 ```
 
@@ -170,7 +173,9 @@ A legacy board answers `Unknown command`, and the app falls back to `version`, `
 and `post` without waiting for a timeout, so the same binary talks to both. With v2 the
 app also sends `ping` every 3 s (three unanswered pings mean the board restarted or was
 unplugged) and `bye` on Disconnect, which returns the panel to the logo. `@pong` carries
-`<bootId> <uptimeMs> <phase>`, so the board card's phase and uptime stay current; the
+`<bootId> <uptimeMs> <phase> <detail> dropped=<total>`, so the board card's phase and
+uptime stay current and a queue overflow mid-session reaches the summary without a
+reconnect; the
 firmware additionally prints `@state <phase>` in the `hello` block and on demand with
 `state` (closed by `@end`).
 
@@ -182,8 +187,9 @@ no extra dependency), and the picker keeps two kinds apart:
 - **Native USB** (`VID 303A` - the C3's USB-Serial-JTAG and the S3's USB CDC). Those IDs
   belong to an ESP32 and nothing else, so these are the only ports the app opens on its own.
 - **USB-UART bridges** (CP210x, CH340/CH9102, FTDI). The classic ESP32 dev boards use them,
-  and so do printers, modems and Arduinos, so they are tagged `(ESP32)` and preselected but
-  never probed: CTRL+C only leaves once you pick the port and press *Connect*.
+  and so do printers, modems and Arduinos, so they count as ESP32-family for the preselect
+  and the notices but are never probed: CTRL+C only leaves once you pick the port and press
+  *Connect*. The picker shows the COM name (the USB description is its tooltip).
 
 The board used last time is preselected by its instance path (stable across COM renumbering;
 remembered in `config.json` as `LastDevicePath`) and a single ESP32-family candidate is

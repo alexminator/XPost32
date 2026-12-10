@@ -80,7 +80,7 @@ Two tasks, one shared `RuntimeState` (`runtimeState`):
   and segment codes. It owns nothing else. Started *before* the boot screens so codes
   arriving during the animation queue up instead of being dropped.
 - **core 1 / Arduino loop** (`loop()`): the `State` machine in `common.h` - REPL, POST
-  monitor, config show/save, display rotate/mirror, bootloader reset. Anything that must
+  monitor, config show/save, display mirror, bootloader reset. Anything that must
   change the receiver's I2C pins goes through `CoreMailbox` (`RESET_TIMESTAMP`,
   `SET_I2C0_PINS`) instead of touching `Wire` from the loop task.
 
@@ -89,8 +89,10 @@ alone cannot distinguish the wait animation from a console that is already sendi
 detail adds `guide`, `anim`, `idle`, `wait` and `codes` (plus `splash`, `prompt`, `work`).
 Older clients read the first token and ignore the rest.
 
-`Config` in EEPROM (magic `CFG0`, `CFG_VERSION` 4) holds mirror/rotation/colour/
-timestamp flags and the Xbox pin pair, with explicit migrations for older versions. When
+`Config` in EEPROM (magic `CFG0`, `CFG_VERSION` 5) holds mirror/colour/timestamp flags
+and the Xbox pin pair, with explicit migrations for older versions. v5 dropped the
+portrait flag (the panel is fixed landscape); v4 blobs are migrated by discarding it,
+which is why the migration reads the old 6-byte struct instead of the current one. When
 you change the struct, bump `CFG_VERSION` and add a migration case - never let an old
 blob be reinterpreted.
 
@@ -110,11 +112,14 @@ appears after `hello`, which starts a machine session (`proto2Active`):
   not be arriving) or `command` (one-shot REPL state). It rides in `hello` and in every
   `@pong`, and `state` prints it on demand, so the app's board card follows the firmware
   without a separate poll.
-- `ping` replies `@pong <boot> <uptimeMs> <phase>`; `bye` replies `@ok bye`, drops the flag and
-  restarts the monitor so the panel shows the logo again; `get cfg`; `set cfg
+- `ping` replies `@pong <boot> <uptimeMs> <phase> <detail> dropped=<total>`; the running
+  drop total rides the heartbeat so an overflow mid-session shows up without reconnecting
+  (`@queue` only describes the moment of `hello`). `bye` replies `@ok bye`, drops the flag
+  and restarts the monitor so the panel shows the logo again; `get cfg`; `set cfg
   key=value` (absolute, unlike the legacy toggles) with `@ok set` / `!err bad_args`.
 - `@end` is the fix for the old contract, where the app had to guess that `config` had
-  finished printing at its fourth key.
+  finished printing by counting keys. `@cfg` no longer carries `portrait=` (v5) and the
+  app ignores the values anyway: the legacy reply ends on its last line, `Print colors`.
 - While `proto2Active`, `STATE_POST_MONITOR` parses whole lines too, so the app can keep
   the link alive and say goodbye; without it the legacy single-key `r`/`l` stay immediate.
   CTRL+C clears the flag and drops the app guide, exactly like before.
@@ -165,7 +170,8 @@ would repeat the same code and diagnosis; one error card per errored flavor (`Er
 pinned plate hid every flavor but the last (clicking a card selects that row via
 `OnSummaryErrorClicked`), and the connection figures
 (lines, codes/s over a 10 s window, `@queue dropped` in red, `@boot`). Counters are session
-totals, not `Entries.Count` - trimming at 5000 must not change them; `ClearLog` resets the
+totals, not `Entries.Count` - trimming at 5000 must not change them (the log header's
+`CodeCountText` is one of those totals for the same reason); `ClearLog` resets the
 code side but keeps the clock and the connection figures, and `BuildLog` writes the same
 summary into the exported file. `Sin actividad` also trusts the `@state` detail `codes`,
 because the firmware cannot report "the Xbox stopped": it only says what it is doing.
@@ -212,6 +218,8 @@ other half of "pressing Connect again" failing with access denied.
 
 `STATE_POST_MONITOR` → clears the panel, `startPostAnim()`, then drains the code queue
 each iteration (`printCode`, which also stops the animation so the codes own the panel).
+The queue is **not** cleared on entry: the receiver task starts before the boot screens,
+so it already holds the first codes of a console powered up while they played.
 `servicePostAnim()` drives the animation by `millis()` deadlines, not `delay()`, so codes
 keep flowing while it plays. Ctrl+C leaves the monitor (`STATE_RETURN_TO_REPL`), `r`
 resets the timestamp, `l` prints the last codes.
@@ -220,6 +228,13 @@ resets the timestamp, `l` prints the last codes.
 
 - Panel is a 128x64 **two-colour** SSD1306: rows 0-15 are yellow, the rest blue. The
   boot layout uses that seam deliberately (`YELLOW_BAND_ROWS = 16`, `BAND_BASELINE = 12`).
+- The panel is **always landscape**. Portrait mode (and the `rotate` command, the config
+  flag and `@cfg portrait=`) existed for the 128x32 modules and are gone; `printCode` uses
+  the extra rows instead: flavor and the session's code number (`#N`) in the band, the two
+  previous codes in 6x10 at baselines 26/36, the newest one in `profont22` at the bottom.
+  `resetCodeHistory()` runs when the monitor starts, so a new reading does not open with
+  the previous boot's codes. `mirror` is still U8G2_R2 (a 180-degree flip) and now also
+  invalidates `panelShadow`.
 - `%_2ND_HW_I2C` when the chip has a second I2C controller, `%_SW_I2C` otherwise; the C3's
   only controller is the POST bus. `DISPLAY_USES_SW_I2C` selects the variant and enables
   the NACK counter.

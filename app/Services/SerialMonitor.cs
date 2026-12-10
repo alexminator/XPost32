@@ -744,7 +744,7 @@ public sealed class SerialMonitor : IDisposable
                 break;
 
             case "queue":
-                // "@queue dropped=0": every key is its own token, like '@cfg'.
+                // "@queue dropped=0": the value is a list of key=value tokens.
                 foreach (var token in value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
                 {
                     if (token.StartsWith("dropped=", StringComparison.Ordinal) &&
