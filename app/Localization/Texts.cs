@@ -119,6 +119,7 @@ public sealed class Texts
     public string LogColumnName => T("LogColumnName");
 
     public string Error => T("Error");
+    public string SaveSettingsFailed => T("SaveSettingsFailed");
     public string Warning => T("Warning");
     public string NewMetadataTitle => T("NewMetadataTitle");
     public string NewMetadataText => T("NewMetadataText");
@@ -306,6 +307,7 @@ public sealed class Texts
         ["LogColumnCode"] = "Código",
         ["LogColumnName"] = "Nombre",
         ["Error"] = "Error",
+        ["SaveSettingsFailed"] = "No se pudo guardar la configuración",
         ["Warning"] = "Aviso",
         ["NewMetadataTitle"] = "Catálogo nuevo",
         ["NewMetadataText"] = "Hay un catálogo nuevo. ¿Descargarlo ahora? La app lo guarda en su sitio, sin abrir el navegador.",
@@ -484,6 +486,7 @@ public sealed class Texts
         ["LogColumnCode"] = "Code",
         ["LogColumnName"] = "Name",
         ["Error"] = "Error",
+        ["SaveSettingsFailed"] = "Could not save the settings",
         ["Warning"] = "Warning",
         ["NewMetadataTitle"] = "New catalogue",
         ["NewMetadataText"] = "A new catalogue is available. Download it now? The app saves it in place, without opening the browser.",
@@ -662,6 +665,7 @@ public sealed class Texts
         ["LogColumnCode"] = "Código",
         ["LogColumnName"] = "Nome",
         ["Error"] = "Erro",
+        ["SaveSettingsFailed"] = "Não foi possível guardar as configurações",
         ["Warning"] = "Aviso",
         ["NewMetadataTitle"] = "Catálogo novo",
         ["NewMetadataText"] = "Há um catálogo novo. Baixar agora? O app guarda-o no lugar, sem abrir o navegador.",

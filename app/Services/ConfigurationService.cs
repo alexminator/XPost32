@@ -88,7 +88,21 @@ public sealed class ConfigurationService
             new Dictionary<string, AppConfiguration> { [nameof(AppConfiguration)] = Config },
             JsonOptions);
 
-        File.WriteAllText(_configPath, payload);
+        // Written beside the real file and swapped in: a write interrupted halfway
+        // (power loss, the profile being closed) used to leave a truncated
+        // config.json, and the next start then fell back to the defaults and lost
+        // every setting. The flush has to happen before the rename, or the rename
+        // can land while the contents are still only in the file cache.
+        var tempPath = _configPath + ".tmp";
+        using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        using (var writer = new StreamWriter(stream))
+        {
+            writer.Write(payload);
+            writer.Flush();
+            stream.Flush(flushToDisk: true);
+        }
+
+        File.Move(tempPath, _configPath, overwrite: true);
     }
 
     private void TrySave(AppConfiguration config)

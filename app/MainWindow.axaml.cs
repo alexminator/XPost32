@@ -60,6 +60,10 @@ public partial class MainWindow : Window
     {
         base.OnLoaded(e);
 
+        // With the "System" theme the OS decides, and the view model cached its guess
+        // before this window existed: ask now that the variant is resolved.
+        _viewModel.SyncThemeFromApplication();
+
         _logScroller = LogList.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
         if (_logScroller is not null)
         {
@@ -74,6 +78,11 @@ public partial class MainWindow : Window
         }
 
         _initialized = true;
+
+        // "System" keeps following the OS while the app runs; the wordmark and the
+        // theme tip have to follow with it, or the light theme keeps the dark logo.
+        ActualThemeVariantChanged += (_, _) => _viewModel.SyncThemeFromApplication();
+
         await _viewModel.OnLoadedAsync(this, StorageProvider);
     }
 

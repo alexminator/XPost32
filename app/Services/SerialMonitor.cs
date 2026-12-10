@@ -367,17 +367,31 @@ public sealed class SerialMonitor : IDisposable
 
         var wasActive = Interlocked.Exchange(ref _sessionActive, 0) == 1;
 
+        StopHeartbeat();
+        _running = false;
+
+        // The port leaves the field before anything is written to it: the 'bye' below
+        // sleeps for 120 ms, and holding the shared field across that sleep let a retry
+        // install its own port and then have this call null it out (leaving a live COM
+        // the session no longer knew about).
+        var port = current;
+        lock (_sync)
+        {
+            _port = null;
+            _pending.Clear();
+        }
+
         // 'bye' is the only disconnect signal the C3 firmware can receive (it
         // cannot see the host close the port): it puts the panel back on the logo
         // before the DTR/RTS reset runs it again. Only a deliberate Disconnect
         // writes it; a port that just disappeared would just block or throw.
-        if (reason == DisconnectReason.User && ProtoVersion >= 2)
+        if (reason == DisconnectReason.User && ProtoVersion >= 2 && port is not null)
         {
             try
             {
-                if (_port?.IsOpen == true)
+                if (port.IsOpen)
                 {
-                    _port.Write("bye\r\n");
+                    port.Write("bye\r\n");
                     Thread.Sleep(ByeFlushMs);
                 }
             }
@@ -385,16 +399,6 @@ public sealed class SerialMonitor : IDisposable
             {
                 // The device may already be gone; nothing useful to do.
             }
-        }
-
-        StopHeartbeat();
-        _running = false;
-
-        var port = current;
-        lock (_sync)
-        {
-            _port = null;
-            _pending.Clear();
         }
 
         if (port is not null)
@@ -420,7 +424,13 @@ public sealed class SerialMonitor : IDisposable
             reader.Join(500);
         }
 
-        ResetDeviceState();
+        // Only the session this call ended may clear the device data: a retry can
+        // already have opened its port and started its handshake, and wiping its state
+        // here left the board card empty over a live session.
+        if (Volatile.Read(ref _sessionActive) == 0)
+        {
+            ResetDeviceState();
+        }
 
         if (wasActive)
         {
@@ -586,17 +596,22 @@ public sealed class SerialMonitor : IDisposable
         {
             _pending.Append(chunk);
 
-            while (true)
+            // One pass over the chunk: the old loop re-serialised the whole buffer for
+            // every line, so a burst of short lines (a POST stream) made the reader
+            // thread quadratic and it could fall behind the driver's buffer.
+            var text = _pending.ToString();
+            var start = 0;
+            int newline;
+            while ((newline = text.IndexOf('\n', start)) >= 0)
             {
-                var text = _pending.ToString();
-                var newline = text.IndexOf('\n');
-                if (newline < 0)
-                {
-                    break;
-                }
+                lines.Add(text[start..newline].TrimEnd('\r'));
+                start = newline + 1;
+            }
 
-                lines.Add(text[..newline].TrimEnd('\r'));
-                _pending.Remove(0, newline + 1);
+            _pending.Clear();
+            if (start < text.Length)
+            {
+                _pending.Append(text, start, text.Length - start);
             }
 
             // The prompt is printed without a newline; consume it so the pending buffer

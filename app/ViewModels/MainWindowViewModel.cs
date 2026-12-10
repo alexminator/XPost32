@@ -1113,6 +1113,24 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		? $"{Texts.Theme}: {Texts.ThemeDark}"
 		: $"{Texts.Theme}: {Texts.ThemeLight}";
 
+	/// <summary>
+	/// Persists the header toggles. A failed write used to throw out of the click handler,
+	/// and an unhandled exception there closes the app; the user needs to see it instead.
+	/// </summary>
+	private bool TrySaveConfiguration()
+	{
+		try
+		{
+			_configuration.Save();
+			return true;
+		}
+		catch (Exception ex)
+		{
+			ShowNotice($"{Texts.SaveSettingsFailed}: {ex.Message}", NoticeKind.Error, NoticeActor.App);
+			return false;
+		}
+	}
+
 	/// <summary>Saves a language picked in the header; false when it is already active.</summary>
 	public bool SetLanguage(string code)
 	{
@@ -1126,25 +1144,52 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 			return false;
 		}
 
+		string previous = _configuration.Config.Language;
 		_configuration.Config.Language = code;
-		_configuration.Save();
+		bool saved = TrySaveConfiguration();
+		if (!saved)
+		{
+			// Nothing was persisted, so the next start would come back in the old
+			// language: reverting now keeps the header and the restart prompt honest.
+			_configuration.Config.Language = previous;
+		}
+
 		OnPropertyChanged(nameof(CurrentLanguage));
 		OnPropertyChanged(nameof(IsSpanishLanguage));
 		OnPropertyChanged(nameof(IsEnglishLanguage));
 		OnPropertyChanged(nameof(IsPortugueseLanguage));
 		OnPropertyChanged(nameof(LanguageButtonTip));
-		return true;
+		return saved;
 	}
 
 	public void ToggleTheme()
 	{
 		_isDarkTheme = !_isDarkTheme;
 		_configuration.Config.Theme = _isDarkTheme ? "Dark" : "Light";
-		_configuration.Save();
+		// Applied even when the write fails: the user asked to see this theme now, and
+		// the notice says it will not survive a restart.
+		TrySaveConfiguration();
 		App.ApplyTheme(_configuration.Config.Theme);
 		OnPropertyChanged(nameof(IsDarkTheme));
 		OnPropertyChanged(nameof(IsLightTheme));
 		OnPropertyChanged(nameof(ThemeButtonTip));
+	}
+
+	/// <summary>
+	/// Re-reads the variant actually in effect. The value is cached while the view model is
+	/// built, before the window exists, and "System" is resolved by the OS: on a light
+	/// desktop the app therefore opened with the dark wordmark (whose "POST" barely reads)
+	/// and the wrong toggle tip until the first click.
+	/// </summary>
+	public void SyncThemeFromApplication()
+	{
+		if (SetField(ref _isDarkTheme,
+				Application.Current?.ActualThemeVariant != ThemeVariant.Light,
+				nameof(IsDarkTheme)))
+		{
+			OnPropertyChanged(nameof(IsLightTheme));
+			OnPropertyChanged(nameof(ThemeButtonTip));
+		}
 	}
 
 	public void IncrementVersionClicks()

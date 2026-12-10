@@ -97,7 +97,13 @@ public partial class MessageDialog : Window
         }
         else
         {
+            // Show() returns as soon as the window is up, so the helper used to hand
+            // back "not accepted" while the question was still on screen - and every
+            // caller treated that as a No. Wait for the close instead.
+            var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            dialog.Closed += (_, _) => closed.TrySetResult();
             dialog.Show();
+            await closed.Task;
         }
 
         return dialog._accepted;

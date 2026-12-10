@@ -14,7 +14,9 @@
            accent colour and the OK button steps back to a neutral style. -->
       <Button x:Name="LinkButton" Classes="primary" IsVisible="False"
               MinWidth="170" HorizontalContentAlignment="Center" />
-      <Button x:Name="CancelButton" IsVisible="False" />
+      <!-- Quiet, not bare Fluent: an unstyled button paints its own light surface,
+           which is the white plate the rest of the dialog avoids. -->
+      <Button x:Name="CancelButton" Classes="quiet" IsVisible="False" />
       <Button x:Name="OkButton" Classes="primary" MinWidth="96"
               HorizontalContentAlignment="Center" />
     </StackPanel>
