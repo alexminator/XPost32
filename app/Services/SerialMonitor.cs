@@ -73,8 +73,6 @@ public sealed class SerialMonitor : IDisposable
     private volatile bool _promptArrived;
     private TaskCompletionSource<bool>? _versionTcs;
     private TaskCompletionSource<bool>? _configTcs;
-    private bool _configMirrorSeen;
-    private bool _configTimestampsSeen;
     private TaskCompletionSource<bool>? _helloTcs;
     private Timer? _heartbeat;
     private int _missedPongs;
@@ -98,19 +96,9 @@ public sealed class SerialMonitor : IDisposable
 
     public event Action? DeviceStateChanged;
 
-    public event Action? DeviceConfigChanged;
-
     public string FirmwareVersion { get; private set; } = string.Empty;
 
     public string BuildDate { get; private set; } = string.Empty;
-
-    public bool MirrorDisplay { get; private set; }
-
-    public bool PortraitMode { get; private set; }
-
-    public bool PrintTimestamps { get; private set; }
-
-    public bool PrintColors { get; private set; }
 
     /// <summary>2 once the firmware answered 'hello'; 0 while unknown or legacy.</summary>
     public int ProtoVersion { get; private set; }
@@ -444,9 +432,7 @@ public sealed class SerialMonitor : IDisposable
         _versionTcs = null;
         _configTcs = null;
         _helloTcs = null;
-        _configMirrorSeen = _configTimestampsSeen = false;
         _missedPongs = 0;
-        MirrorDisplay = PortraitMode = PrintTimestamps = PrintColors = false;
         ProtoVersion = 0;
         // Also clear the identity: the board card reads these straight from the
         // monitor, and a stale version pill after Disconnect claimed a session
@@ -676,36 +662,13 @@ public sealed class SerialMonitor : IDisposable
             return;
         }
 
-        // The config listing arrives as four lines; the last one is "Print colors".
-        if (PostCodeParser.TryParseOnOff(line, "Display mirrored") is bool mirror)
+        // "Print colors" is the last line of the legacy 'config' listing, so seeing it
+        // ends that reply without a fixed sleep guessing where it stopped. The values
+        // themselves are not kept: they describe the board's panel and log settings,
+        // and no screen in this app shows them ('@cfg' is ignored for the same reason).
+        if (PostCodeParser.TryParseOnOff(line, "Print colors") is not null)
         {
-            MirrorDisplay = mirror;
-            _configMirrorSeen = true;
-        }
-        else if (PostCodeParser.TryParseOnOff(line, "Disp rotation portrait") is bool portrait)
-        {
-            // Firmware from before the 128x64 layout still prints this; the panel is
-            // always landscape now, so it is read for completeness and not required.
-            PortraitMode = portrait;
-        }
-        else if (PostCodeParser.TryParseOnOff(line, "Print timestamps") is bool timestamps)
-        {
-            PrintTimestamps = timestamps;
-            _configTimestampsSeen = true;
-        }
-        else if (PostCodeParser.TryParseOnOff(line, "Print colors") is bool colors)
-        {
-            PrintColors = colors;
-
-            // Completing on the last key of the listing avoids a fixed sleep guessing when
-            // the reply ended. The rotation flag is NOT part of the condition: current
-            // firmware dropped it, and requiring it hung the legacy handshake on a
-            // board that prints mirror/ts/colors only.
-            if (_configMirrorSeen && _configTimestampsSeen)
-            {
-                DeviceConfigChanged?.Invoke();
-                _configTcs?.TrySetResult(true);
-            }
+            _configTcs?.TrySetResult(true);
         }
     }
 
@@ -800,17 +763,9 @@ public sealed class SerialMonitor : IDisposable
                 HandlePong(value);
                 break;
 
-            case "cfg":
-                ParseMachineConfig(value);
-                break;
-
             case "end":
                 // One sentinel closes every block, so no reply is ever ended by
                 // guessing which key happens to be printed last.
-                if (ProtoVersion >= 2)
-                {
-                    DeviceConfigChanged?.Invoke();
-                }
                 _helloTcs?.TrySetResult(true);
                 break;
 
@@ -819,37 +774,6 @@ public sealed class SerialMonitor : IDisposable
                 // Acknowledgements carry no data the app needs yet; keeping them
                 // out of the parsed state is what makes them cheap to add later.
                 break;
-        }
-    }
-
-    private void ParseMachineConfig(string value)
-    {
-        foreach (var token in value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var eq = token.IndexOf('=');
-            if (eq <= 0)
-            {
-                continue;
-            }
-
-            var key = token[..eq];
-            var on = token[(eq + 1)..] == "1";
-
-            switch (key)
-            {
-                case "mirror":
-                    MirrorDisplay = on;
-                    break;
-                case "portrait":
-                    PortraitMode = on;
-                    break;
-                case "ts":
-                    PrintTimestamps = on;
-                    break;
-                case "colors":
-                    PrintColors = on;
-                    break;
-            }
         }
     }
 

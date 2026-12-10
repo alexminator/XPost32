@@ -83,9 +83,6 @@ public:
             registers[reg] = value;
         }
     }
-    inline uint8_t getRegister(uint8_t reg) {
-        return reg < MAX6958_REGISTER_SIZE ? registers[reg] : 0;
-    }
 
     inline void resetTimestamp() { prevPrintedTimestamp = 0; }
     inline uint64_t nextPrintedTimestampDelta(uint64_t ts) {
@@ -100,12 +97,9 @@ public:
     inline uint8_t getXboxSclPin() { return xboxSclPin; }
     inline void setXboxI2CPins(uint8_t sda, uint8_t scl) { xboxSdaPin = sda; xboxSclPin = scl; }
 
-    inline bool isPostCodeQueueFull() { return _postCodeQueue.isFull(); }
     inline bool isPostCodeQueueEmpty() { return _postCodeQueue.isEmpty(); }
 
     inline bool popPostCode(SegmentData *segDataOut) { return _postCodeQueue.pop(segDataOut); }
-    // Consumer side only: _tail is owned by the loop task.
-    inline void clearPostCodeQueue() { _postCodeQueue.clear(); }
 
     // Codes dropped because the consumer (serial log + display) fell behind.
     inline uint16_t takeDroppedCodeCount() { return _postCodeQueue.takeDroppedCount(); }
@@ -233,13 +227,6 @@ private:
         }
 
         bool isEmpty() const { return _head.load(std::memory_order_acquire) == _tail.load(std::memory_order_acquire); }
-        bool isFull() const {
-            const uint16_t next = (uint16_t)((_head.load(std::memory_order_acquire) + 1) % CAPACITY);
-            return next == _tail.load(std::memory_order_acquire);
-        }
-
-        // Consumer-side reset: drop whatever is still queued.
-        void clear() { _tail.store(_head.load(std::memory_order_acquire), std::memory_order_release); }
 
         uint16_t takeDroppedCount() {
             return _dropped.exchange(0, std::memory_order_relaxed);

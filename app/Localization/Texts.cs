@@ -43,8 +43,6 @@ public sealed class Texts
     public string SaveLog => T("SaveLog");
     public string ClearLog => T("ClearLog");
     public string AutoScroll => T("AutoScroll");
-    public string CopyLog => T("CopyLog");
-    public string Copied => T("Copied");
     public string Debug => T("Debug");
     public string Close => T("Close");
     public string Cancel => T("Cancel");
@@ -240,8 +238,6 @@ public sealed class Texts
         ["SaveLog"] = "Guardar log",
         ["ClearLog"] = "Limpiar",
         ["AutoScroll"] = "Ir al final",
-        ["CopyLog"] = "Copiar log",
-        ["Copied"] = "Log copiado al portapapeles.",
         ["Debug"] = "Debug",
         ["Close"] = "Cerrar",
         ["Cancel"] = "Cancelar",
@@ -419,8 +415,6 @@ public sealed class Texts
         ["SaveLog"] = "Save log",
         ["ClearLog"] = "Clear",
         ["AutoScroll"] = "Scroll to end",
-        ["CopyLog"] = "Copy log",
-        ["Copied"] = "Log copied to the clipboard.",
         ["Debug"] = "Debug",
         ["Close"] = "Close",
         ["Cancel"] = "Cancel",
@@ -598,8 +592,6 @@ public sealed class Texts
         ["SaveLog"] = "Salvar log",
         ["ClearLog"] = "Limpar",
         ["AutoScroll"] = "Ir para o fim",
-        ["CopyLog"] = "Copiar log",
-        ["Copied"] = "Log copiado para a área de transferência.",
         ["Debug"] = "Debug",
         ["Close"] = "Fechar",
         ["Cancel"] = "Cancelar",

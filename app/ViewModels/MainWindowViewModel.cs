@@ -1310,16 +1310,6 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		return builder.ToString();
 	}
 
-	public string BuildClipboardText()
-	{
-		StringBuilder builder = new StringBuilder();
-		foreach (LogEntry entry in Entries)
-		{
-			builder.AppendLine(entry.FormattedWithTimestamp);
-		}
-		return builder.ToString();
-	}
-
 	private void OnLine(string line)
 	{
 		RawLines.Add(line);

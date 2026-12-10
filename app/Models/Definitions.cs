@@ -110,14 +110,4 @@ public sealed record PortInfo(
     /// <summary>Either kind of port this app can talk to.</summary>
     public bool IsEspFamily => IsEsp32 || IsUsbBridge;
 
-    public string DisplayText
-    {
-        get
-        {
-            var text = string.IsNullOrWhiteSpace(Description) ? Name : $"{Name} - {Description}";
-            return IsEspFamily && !text.Contains("(ESP32)", StringComparison.OrdinalIgnoreCase)
-                ? $"{text} (ESP32)"
-                : text;
-        }
-    }
 }
