@@ -29,5 +29,15 @@ public sealed class AutoScrollTracker
         _lastOffsetY = offsetY;
     }
 
-    public void Reset() => AutoScroll = true;
+    /// <summary>
+    /// Back to following, as after the button or a cleared log. The last offset has to
+    /// go too: the list it described is gone, and the next scroll event (0, or the top
+    /// of a much shorter log) would otherwise read as the user scrolling up and switch
+    /// auto-scroll straight back off.
+    /// </summary>
+    public void Reset()
+    {
+        AutoScroll = true;
+        _lastOffsetY = 0;
+    }
 }

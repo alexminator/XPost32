@@ -198,7 +198,16 @@ public partial class MainWindow : Window
 
     private void OnEntriesChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        if (!_autoScroll.AutoScroll || _logScroller is null || _viewModel.Entries.Count == 0)
+        if (_viewModel.Entries.Count == 0)
+        {
+            // Clear log: the list the user had scrolled away from no longer exists,
+            // so the new reading follows again instead of staying parked.
+            _autoScroll.Reset();
+            AutoScrollButton.IsVisible = false;
+            return;
+        }
+
+        if (!_autoScroll.AutoScroll || _logScroller is null)
         {
             return;
         }

@@ -101,6 +101,7 @@ public sealed class Texts
     public string ProxyTesting => T("ProxyTesting");
     public string ProxyTestOk => T("ProxyTestOk");
     public string ProxyTestFailed => T("ProxyTestFailed");
+    public string ProxyTestNoAddress => T("ProxyTestNoAddress");
 
     public string LogSettings => T("LogSettings");
     public string ShowTimestamps => T("ShowTimestamps");
@@ -290,6 +291,7 @@ public sealed class Texts
         ["ProxyTesting"] = "Probando la conexión…",
         ["ProxyTestOk"] = "Conexión correcta (HTTP {0}).",
         ["ProxyTestFailed"] = "No se pudo conectar",
+        ["ProxyTestNoAddress"] = "Escribe el servidor del proxy antes de probar: sin él la prueba usaría la conexión directa.",
         ["LogSettings"] = "Registro",
         ["ShowTimestamps"] = "Mostrar la hora en cada línea",
         ["RestartRequired"] = "Reinicio necesario",
@@ -467,6 +469,7 @@ public sealed class Texts
         ["ProxyTesting"] = "Testing the connection…",
         ["ProxyTestOk"] = "Connection succeeded (HTTP {0}).",
         ["ProxyTestFailed"] = "Could not connect",
+        ["ProxyTestNoAddress"] = "Enter the proxy server before testing: without it the test would use the direct connection.",
         ["LogSettings"] = "Log",
         ["ShowTimestamps"] = "Show the time on each line",
         ["RestartRequired"] = "Restart required",
@@ -644,6 +647,7 @@ public sealed class Texts
         ["ProxyTesting"] = "Testando a conexão…",
         ["ProxyTestOk"] = "Conexão correta (HTTP {0}).",
         ["ProxyTestFailed"] = "Não foi possível conectar",
+        ["ProxyTestNoAddress"] = "Informe o servidor do proxy antes de testar: sem ele a prova usaria a conexão direta.",
         ["LogSettings"] = "Registro",
         ["ShowTimestamps"] = "Mostrar a hora em cada linha",
         ["RestartRequired"] = "Reinício necessário",

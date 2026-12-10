@@ -116,7 +116,15 @@ public sealed class MetadataService
             return false;
         }
 
-        return local is null || remote.Updated > local.Updated;
+        // A date is not enough: a catalogued CSV that never landed (a download failed
+        // after meta.json was written) leaves the local copy claiming to be current
+        // while it cannot be parsed. Treating that as "newer" is what makes the next
+        // check - automatic or the settings button - repair it instead of reporting
+        // "up to date" forever.
+        var missing = remote.Items.Any(item =>
+            !File.Exists(Path.Combine(StorageDirectory, item.Path)));
+
+        return local is null || remote.Updated > local.Updated || missing;
     }
 
     /// <summary>
@@ -139,8 +147,42 @@ public sealed class MetadataService
         var remote = await FetchRemoteMetaAsync(http, cancellationToken)
             ?? throw new InvalidOperationException(Strings.MetaDownloadFailed);
 
+        var baseUrl = new Uri(_configuration.Config.MetaJsonUrl);
+        var downloads = new List<(string Path, string Content)>();
+        var failures = new List<string>();
+
+        foreach (var item in remote.Items)
+        {
+            var fileUrl = new Uri(baseUrl, item.Path);
+            try
+            {
+                downloads.Add((item.Path, await http.GetStringAsync(fileUrl, cancellationToken)));
+            }
+            catch (Exception ex)
+            {
+                failures.Add($"{item.Path}: {ex.Message}");
+            }
+        }
+
+        // Everything is downloaded before anything is written. The old order saved
+        // meta.json (and adopted it in memory) first, so one failed CSV left a new
+        // index next to old files: the catalogue's date said "current" and the next
+        // check never retried, even though the data did not match the index.
+        if (failures.Count > 0)
+        {
+            throw new IOException(string.Join("; ", failures));
+        }
+
         Directory.CreateDirectory(StorageDirectory);
 
+        foreach (var (path, content) in downloads)
+        {
+            var target = Path.Combine(StorageDirectory, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(target) ?? StorageDirectory);
+            await File.WriteAllTextAsync(target, content, cancellationToken);
+        }
+
+        // meta.json last: it is the file that marks the set as complete.
         await File.WriteAllTextAsync(
             MetaFilePath,
             JsonSerializer.Serialize(remote, JsonOptions),
@@ -149,30 +191,6 @@ public sealed class MetadataService
         _meta = remote;
         RemoteUpdated = remote.Updated;
         LastCheckFailed = false;
-
-        var baseUrl = new Uri(_configuration.Config.MetaJsonUrl);
-        var failures = new List<string>();
-
-        foreach (var item in remote.Items)
-        {
-            var fileUrl = new Uri(baseUrl, item.Path);
-            try
-            {
-                var content = await http.GetStringAsync(fileUrl, cancellationToken);
-                var target = Path.Combine(StorageDirectory, item.Path);
-                Directory.CreateDirectory(Path.GetDirectoryName(target) ?? StorageDirectory);
-                await File.WriteAllTextAsync(target, content, cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                failures.Add($"{item.Path}: {ex.Message}");
-            }
-        }
-
-        if (failures.Count > 0)
-        {
-            throw new IOException(string.Join("; ", failures));
-        }
     }
 
     /// <summary>Parses the CSVs already on disk into the lookup lists.</summary>

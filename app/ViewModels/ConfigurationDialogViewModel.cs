@@ -212,6 +212,15 @@ public sealed class ConfigurationDialogViewModel : INotifyPropertyChanged
     /// </summary>
     public async Task TestProxyAsync()
     {
+        // The switch on with no host is not a proxy configuration: HttpClients would
+        // fall back to the system proxy (or direct), and a green "connection OK" would
+        // describe a route the typed values had nothing to do with.
+        if (UseProxy && HttpClients.ProxyAddress(UseProxy, ProxyAddress, ProxyPortValue) is null)
+        {
+            ProxyTestStatus = Texts.ProxyTestNoAddress;
+            return;
+        }
+
         IsTestingProxy = true;
         ProxyTestStatus = Texts.ProxyTesting;
         try

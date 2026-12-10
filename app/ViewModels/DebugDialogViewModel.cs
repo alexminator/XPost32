@@ -14,8 +14,11 @@ namespace XPost32Monitor.ViewModels;
 /// </summary>
 public sealed class DebugDialogViewModel : INotifyPropertyChanged
 {
-    private readonly ObservableCollection<string> _rawLines;
-    private readonly ObservableCollection<LogEntry> _entries;
+    // The fake rows go through the window's own add path: adding to the collections from
+    // here skipped the 5000-row cap, the flavour counters and the session clock, so a
+    // filled log and the summary card described different sessions.
+    private readonly Action<string, DecodedCode> _appendCode;
+
     private readonly CodeDecoder _decoder;
 
     private decimal _entryCount = 20;
@@ -24,14 +27,12 @@ public sealed class DebugDialogViewModel : INotifyPropertyChanged
 
     public DebugDialogViewModel(
         Texts texts,
-        ObservableCollection<string> rawLines,
-        ObservableCollection<LogEntry> entries,
+        Action<string, DecodedCode> appendCode,
         CodeDecoder decoder,
         IReadOnlyList<ConsoleModel> consoleModels)
     {
         Texts = texts;
-        _rawLines = rawLines;
-        _entries = entries;
+        _appendCode = appendCode;
         _decoder = decoder;
         ConsoleModels = consoleModels;
         SelectedConsoleModel = consoleModels[0];
@@ -71,11 +72,9 @@ public sealed class DebugDialogViewModel : INotifyPropertyChanged
             var code = (ulong)(i * 0x11);
             var flavor = flavors[i % flavors.Length];
 
-            _rawLines.Add($"{flavor.Label()} ({i % 4}) 0x{code:X4}");
-
-            _entries.Add(new LogEntry
-            {
-                Decoded = new DecodedCode
+            _appendCode(
+                $"{flavor.Label()} ({i % 4}) 0x{code:X4}",
+                new DecodedCode
                 {
                     Flavor = flavor,
                     Code = code,
@@ -85,8 +84,7 @@ public sealed class DebugDialogViewModel : INotifyPropertyChanged
                         ? $"Descripción larga de prueba para la entrada {i}: sirve para comprobar que el log "
                           + "ajusta el texto al ancho disponible y no se corta en una columna fija."
                         : $"Entrada de prueba {i}",
-                },
-            });
+                });
         }
     }
 

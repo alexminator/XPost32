@@ -114,6 +114,11 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
 	private long _linesReceived;
 
+	// Session total of codes. The log itself stops at MaxEntries, so its Count is a
+	// window, not a tally: a reading that runs past 5000 codes used to freeze the
+	// header at "5000 códigos" while the console kept sending.
+	private long _codeCount;
+
 	private int _errorCount;
 
 	// Mirrors the variant actually applied, so the sun/moon glyph follows a config that
@@ -338,7 +343,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		}
 	}
 
-	public string CodeCountText => $"{Entries.Count} {Texts.Codes}";
+	public string CodeCountText => $"{_codeCount} {Texts.Codes}";
 
 	public bool HasBoard => IsConnected;
 
@@ -619,7 +624,6 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		};
 		Entries.CollectionChanged += (object? _, NotifyCollectionChangedEventArgs _) =>
 		{
-			OnPropertyChanged("CodeCountText");
 			OnPropertyChanged("ConsoleSummary");
 			OnPropertyChanged("HasConsoleNotice");
 		};
@@ -1156,7 +1160,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		if (_owner != null)
 		{
 			DebugDialog debugDialog = new DebugDialog();
-			((StyledElement)debugDialog).DataContext = new DebugDialogViewModel(Texts, RawLines, Entries, _decoder, ConsoleModels);
+			((StyledElement)debugDialog).DataContext = new DebugDialogViewModel(Texts, AppendDebugCode, _decoder, ConsoleModels);
 			DebugDialog debugDialog2 = debugDialog;
 			((Window)debugDialog2).ShowDialog(_owner);
 		}
@@ -1293,6 +1297,30 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 			return;
 		}
 
+		AddDecodedEntry(decodedCode);
+	}
+
+	/// <summary>Debug tool: a fake row enters the log like a real one.</summary>
+	public void AppendDebugCode(string rawLine, DecodedCode decoded)
+	{
+		RawLines.Add(rawLine);
+		while (RawLines.Count > MaxRawLines)
+		{
+			RawLines.RemoveAt(0);
+		}
+
+		// Deliberately not counted as a received line: that figure describes the
+		// serial link, and these rows never crossed it.
+		AddDecodedEntry(decoded);
+	}
+
+	/// <summary>
+	/// Adds one decoded code to the log and to the session counters. Everything that
+	/// shows a code goes through here - the serial reader and the debug filler - so the
+	/// summary, the flavour bars and the 5000-row cap cannot disagree with the log.
+	/// </summary>
+	private void AddDecodedEntry(DecodedCode decodedCode)
+	{
 		LogEntry entry = new LogEntry
 		{
 			Decoded = decodedCode
@@ -1302,6 +1330,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		{
 			Entries.RemoveAt(0);
 		}
+
+		_codeCount++;
+		OnPropertyChanged(nameof(CodeCountText));
 
 		bool isError = decodedCode.Severity == CodeSeverity.Error;
 		DateTime now = entry.Timestamp;
@@ -1360,6 +1391,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 		_lastErrors.Clear();
 		ErrorRows.Clear();
 		_errorCount = 0;
+		_codeCount = 0;
+		OnPropertyChanged(nameof(CodeCountText));
 	}
 
 	private void UpdateFlavorBars()
